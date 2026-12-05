@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6f0">
+  <title>ClimateRoute · NYC</title>
+  <link rel="stylesheet" href="./vendor/leaflet.css">
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./vendor/leaflet.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="ClimateRoute home">
+      <span class="brand-mark"><i class="icon route"></i></span>
+      <span>Climate<span class="brand-accent">Route</span></span>
+    </a>
+    <span class="topline"><i class="icon pin"></i> New York City</span>
+    <div class="top-actions">
+      <button id="live-open" class="button live-button" type="button"><span class="live-dot"></span> Live feeds</button>
+      <button id="sources-open" class="button source-button" type="button" aria-label="Sources"><i class="icon database"></i><span>Sources</span></button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <div class="workspace-head">
+      <div>
+        <div class="location"><i class="icon pin"></i> Gowanus, Brooklyn</div>
+        <h1>Weather changes the route.</h1>
+      </div>
+      <nav class="modes" aria-label="Weather mode">
+        <button class="mode" data-mode="heat" type="button" aria-pressed="false"><i class="icon sun"></i> Heat</button>
+        <button class="mode" data-mode="flood" type="button" aria-pressed="true"><i class="icon waves"></i> Flood</button>
+        <button class="mode" data-mode="winter" type="button" aria-pressed="false"><i class="icon snow"></i> Blizzard</button>
+      </nav>
+    </div>
+
+    <div class="dashboard">
+      <section class="map-card" aria-label="Gowanus trip map">
+        <div class="map-frame">
+          <div id="map" role="region" aria-label="Interactive map of the ClimateRoute trip"></div>
+          <div class="map-overlays">
+            <div class="map-title"><span class="map-title-dot"></span><span id="map-caption">Gowanus trip</span></div>
+            <button id="graph-toggle" class="button map-button" type="button" aria-pressed="false"><i class="icon layers"></i> <span>A* graph</span></button>
+          </div>
+          <ul id="map-legend" class="map-legend" aria-label="Map legend"></ul>
+          <div class="map-actions">
+            <button id="map-focus" class="button map-button focus-button" type="button" aria-label="Fit map to trip" title="Fit map to trip"><i class="icon locate"></i></button>
+          </div>
+        </div>
+
+        <section class="timeline" aria-label="Replay timeline">
+          <div class="timeline-top">
+            <div class="timeline-title"><i class="icon clock"></i><span id="timeline-label">Historical replay</span></div>
+            <time id="timeline-time"></time>
+          </div>
+          <div class="timeline-row">
+            <button id="play" class="play" type="button" aria-label="Play timeline" title="Play timeline"><i class="icon play"></i></button>
+            <div class="slider-wrap">
+              <label class="sr-only" for="timeline-slider">Replay time</label>
+              <input id="timeline-slider" type="range" min="0" max="100" value="0" disabled>
+              <div class="slider-ticks"><span id="timeline-start"></span><span id="timeline-end"></span></div>
+            </div>
+          </div>
+          <div id="chapters" class="chapters"></div>
+        </section>
+      </section>
+
+      <aside class="details" aria-label="Scenario details">
+        <div class="scenario">
+          <div class="scenario-kicker"><span id="scenario-icon" class="scenario-icon"><i class="icon waves"></i></span><span id="scenario-type" class="scenario-type">Historical replay</span></div>
+          <h2 id="scenario-title">Gowanus flash flood</h2>
+          <p id="scenario-date" class="scenario-date">September 29, 2023</p>
+          <p id="scenario-description" class="scenario-description">Replay measured street flooding and see how the trip changes.</p>
+          <div id="winter-modes" class="trip-mode" hidden>
+            <span>Travel mode</span>
+            <div role="group" aria-label="Travel mode">
+              <button type="button" data-travel="walk" aria-pressed="false"><i class="icon footprints"></i> Walk</button>
+              <button type="button" data-travel="ebike" aria-pressed="true"><i class="icon bike"></i> E-bike</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="decision" class="decision" data-tone="neutral">
+          <span id="decision-icon" class="decision-icon"><i class="icon navigation"></i></span>
+          <div><h3 id="decision-title" aria-live="polite">Loading trip data</h3><p id="decision-detail">Preparing the map and replay.</p></div>
+        </div>
+        <div id="metrics" class="metrics" aria-label="Scenario metrics"></div>
+
+        <section id="chart-section" class="trace" aria-labelledby="chart-title" hidden>
+          <div class="trace-head"><h3 id="chart-title"></h3><span id="chart-source"></span></div>
+          <canvas id="chart" role="img"></canvas>
+          <p id="chart-foot" class="trace-foot"></p>
+        </section>
+
+        <section id="graph-summary" class="graph-summary" aria-label="A star search result">
+          <span class="graph-badge">A*</span>
+          <div><strong id="graph-title">Route search</strong><p id="graph-detail">Local walking network</p></div>
+        </section>
+      </aside>
+    </div>
+    <footer class="footer">
+      <span>SDG 11 · Sustainable Cities and Communities</span>
+      <span>Weather replay prototype · Trip conditions can be unverified</span>
+    </footer>
+  </main>
+
+  <dialog id="sources-dialog" class="dialog" aria-labelledby="sources-title">
+    <header><div><h2 id="sources-title">Sources &amp; methods</h2><p>What each map layer can tell us.</p></div><form method="dialog"><button class="button close" aria-label="Close sources"><i class="icon close-icon"></i></button></form></header>
+    <div id="source-list" class="source-list"></div>
+  </dialog>
+
+  <dialog id="live-dialog" class="dialog" aria-labelledby="live-title">
+    <header><div><h2 id="live-title">Live NYC feeds</h2><p>Current conditions, separate from the historical replay.</p></div><form method="dialog"><button class="button close" aria-label="Close live feeds"><i class="icon close-icon"></i></button></form></header>
+    <div id="live-results" class="source-list" aria-live="polite"></div>
+    <div class="dialog-actions"><button id="live-refresh" class="button" type="button"><i class="icon reset"></i> Refresh feeds</button></div>
+  </dialog>
+</body>
+</html>
