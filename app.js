@@ -9,7 +9,12 @@ const defaultPlaces = {
   start: { label: "Carroll St & 3rd Ave", coord: [40.677081, -73.986308] },
   goal: { label: "Carroll St & 5th Ave", coord: [40.6751433, -73.9813258] },
 };
+const manhattanPlaces = {
+  start: { label: "Washington Square Park, Manhattan", coord: [40.73082, -73.99733] },
+  goal: { label: "Union Square, Manhattan", coord: [40.73588, -73.99096] },
+};
 const levels = { heat: 0, flood: 2, winter: 0 };
+const draftLevels = { ...levels };
 const names = ["Off", "Light", "Balanced", "Strong"];
 const mobile = matchMedia("(max-width: 720px)");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -20,12 +25,29 @@ const hazards = [
 ];
 const coverage = "Walking only · All five NYC boroughs";
 const colors = { route: "#1b695b", shortest: "#65716f", sunny: "#f6c36d", search: "#6e58b0" };
+const mapLayers = {
+  heat: {
+    colors: ["#e65a39", "#ad182d"], labels: ["25–74% direct sun", "75%+ direct sun"],
+    empty: "No nearby streets meet the sun threshold.",
+  },
+  flood: {
+    colors: ["#2785cc", "#174ba0"], labels: ["Modeled flood risk", "Higher modeled flood risk"],
+    empty: "No modeled flood risk on nearby streets.",
+  },
+  winter: {
+    colors: ["#9262bd", "#673092"], labels: ["Near a sidewalk report", "Closest to a sidewalk report"],
+    empty: "No recent snow or ice reports near this walk.",
+  },
+};
 
 let places = defaultPlaces;
 let picking;
 let fitPending = true;
 let request = 0;
+let layerRequest = 0;
 let schedule;
+let layerSchedule;
+let layerState = "idle";
 let currentPlan;
 let hasPath = false;
 let fitted = false;
@@ -38,6 +60,13 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 }).addTo(map);
 
+const layerPane = map.createPane("hazardStreets");
+layerPane.style.zIndex = 390;
+layerPane.style.pointerEvents = "none";
+const hazardCanvas = L.canvas({ pane: "hazardStreets", padding: 0.15 });
+const streetLayers = [4, 5].map((weight) => L.polyline([], {
+  pane: "hazardStreets", renderer: hazardCanvas, interactive: false, opacity: 0.83, weight,
+}).addTo(map));
 const canvas = L.canvas({ padding: 0.2 });
 const pathLayer = (options) => L.polyline([], {
   renderer: canvas, interactive: false, smoothFactor: 1.25, ...options,
@@ -59,6 +88,7 @@ const markers = ["start", "goal"].map((key, i) => L.marker(places[key].coord, {
 }).addTo(map));
 
 const graphToggle = $("#graph-toggle");
+const layerSelect = $("#map-layer");
 const graphShown = () => graphToggle.getAttribute("aria-pressed") === "true";
 const worker = new Worker(new URL("./planner-worker.js", import.meta.url), { type: "module" });
 const sheet = $("#route-sheet");
@@ -155,13 +185,32 @@ function updatePath(result) {
       duration: 180, easing: "ease-out",
     });
   }
+  renderLegend(result);
 
+  const graphSummary = $("#graph-summary");
+  graphSummary.hidden = !graphShown() || !result?.graph;
+  if (!graphSummary.hidden) {
+    graphSummary.textContent = `A* visited ${result.graph.nodes.toLocaleString()} nodes and explored ${result.graph.edges.toLocaleString()} edges.`;
+  }
+}
+
+function renderLegend(result) {
   const legend = $("#map-legend");
   const items = [];
+  const layer = mapLayers[layerSelect.value];
   if (hasPath) items.push(["Selected walk", colors.route]);
   if (result?.shortest.length) items.push(["Shortest walk", colors.shortest, true]);
-  if (result?.sunny.length) items.push(["Mostly in sun", colors.sunny]);
+  if (result?.sunny.length && layer !== mapLayers.heat) items.push(["Mostly in sun", colors.sunny]);
   if (graphShown() && result?.graph?.lines.length) items.push(["A* explored", colors.search]);
+  if (layerState === "ready") layer.labels.forEach((label, i) => items.push([label, layer.colors[i]]));
+  const layerNote = {
+    loading: "Checking streets near your walk…",
+    ready: "Hazard layer shows streets near this walk.",
+    night: "The sun is below the horizon.",
+    "no-trip": "Choose a connected walk to see the hazard layer.",
+    unavailable: "The selected hazard data is unavailable.",
+    empty: layer?.empty,
+  }[layerState];
   legend.replaceChildren(...items.map(([label, color, dashed]) => {
     const item = document.createElement("li");
     const symbol = document.createElement("span");
@@ -170,14 +219,41 @@ function updatePath(result) {
     item.append(symbol, label);
     return item;
   }));
-  legend.hidden = !items.length;
-
-  const graphSummary = $("#graph-summary");
-  graphSummary.hidden = !graphShown() || !result?.graph;
-  if (!graphSummary.hidden) {
-    graphSummary.textContent = `A* visited ${result.graph.nodes.toLocaleString()} nodes and explored ${result.graph.edges.toLocaleString()} edges.`;
+  if (layerNote) {
+    const note = document.createElement("li");
+    note.className = "layer-note";
+    note.textContent = layerNote;
+    legend.append(note);
   }
+  legend.hidden = !items.length && !layerNote;
 }
+
+function requestLayer() {
+  const id = ++layerRequest;
+  const layer = layerSelect.value;
+  const config = mapLayers[layer];
+  cancelAnimationFrame(layerSchedule);
+  layerState = config ? "loading" : "idle";
+  streetLayers.forEach((line) => line.setLatLngs([]));
+  sunny.setStyle({ color: layer === "heat" ? config.colors[0] : colors.sunny });
+  renderLegend(currentPlan);
+  layerSchedule = requestAnimationFrame(() => worker.postMessage({
+    type: "layer", id, layer, at: Date.now(),
+    coords: [places.start.coord, places.goal.coord], demo: places === defaultPlaces,
+  }));
+}
+
+function receiveLayer(data) {
+  if (data.id !== layerRequest) return;
+  layerState = data.state;
+  const config = mapLayers[data.layer];
+  streetLayers.forEach((line, index) => {
+    line.setStyle({ color: config.colors[index] });
+    line.setLatLngs(data.lines[index] ?? []);
+  });
+  renderLegend(currentPlan);
+}
+layerSelect.addEventListener("change", requestLayer);
 
 const minutes = (meters) => `${(meters / 75).toFixed(1)} min`;
 const miles = (meters) => `${(meters / 1609.344).toFixed(2)} mi`;
@@ -234,6 +310,7 @@ function requestPlan() {
 }
 
 worker.addEventListener("message", ({ data }) => {
+  if (data.kind === "layer") return receiveLayer(data);
   if (data.id !== request) return;
   if (data.kind === "error") {
     if (fitPending) fitMap();
@@ -262,6 +339,7 @@ function changeTrip(nextPlaces, fit = true) {
   $("#route-results").hidden = true;
   updatePath(null);
   requestPlan();
+  requestLayer();
 }
 
 const tripInputs = setupTripInputs({
@@ -292,6 +370,13 @@ swap.addEventListener("click", () => {
   tripInputs.setPlaces(reversed);
   tripStatus("Start and destination swapped.");
   changeTrip(reversed);
+});
+$("#manhattan-example").addEventListener("click", () => {
+  setPicking(null);
+  tripInputs.setPlaces(manhattanPlaces);
+  tripStatus("Manhattan example loaded.");
+  layerSelect.value = "heat";
+  changeTrip(manhattanPlaces);
 });
 
 map.on("dragstart zoomstart", () => { fitPending = false; });
@@ -328,14 +413,23 @@ $("#hazard-levels").innerHTML = hazards.map(({ key, label, icon, basis }) => `
         </label>`).join("")}
     </div>
   </fieldset>`).join("");
+const applyHazards = $("#apply-hazards");
 $("#hazard-levels").addEventListener("change", ({ target }) => {
-  levels[target.name] = Number(target.value);
+  draftLevels[target.name] = Number(target.value);
+  const changed = Object.keys(levels).some((key) => levels[key] !== draftLevels[key]);
+  applyHazards.disabled = !changed;
+  $("#hazard-draft").textContent = changed ? "Changes ready to apply." : "";
+});
+applyHazards.addEventListener("click", () => {
+  Object.assign(levels, draftLevels);
+  $("#hazard-draft").textContent = "Settings applied.";
+  applyHazards.disabled = true;
   const activeCount = Object.values(levels).filter(Boolean).length;
   $("#active-hazards").textContent = `${activeCount} active`;
   $("#flood-row").hidden = !levels.flood;
   $("#winter-row").hidden = !levels.winter;
-  if (levels.flood && target.name === "flood") $("#flood-exposure").textContent = "Checking…";
-  if (levels.winter && target.name === "winter") $("#winter-exposure").textContent = "Checking…";
+  if (levels.flood) $("#flood-exposure").textContent = "Checking…";
+  if (levels.winter) $("#winter-exposure").textContent = "Checking…";
   requestPlan();
 });
 

@@ -10,6 +10,7 @@ let localGraph;
 let floodModel;
 let currentTrip;
 let latestRequest = 0;
+let latestLayerRequest = 0;
 
 function demoGraph() {
   localGraph ??= fetch("./data/network.json").then((response) => {
@@ -56,6 +57,16 @@ function buildTrip(coords, demo) {
       ? { graph, baseline }
       : { error: "No continuous walking route connects these locations." };
   });
+}
+
+function getTrip(coords, demo) {
+  const key = `${demo}:${coords.flat().join(",")}`;
+  if (currentTrip?.key !== key) currentTrip = { key, result: buildTrip(coords, demo) };
+  return currentTrip.result;
+}
+
+function modelTime(at) {
+  return Math.floor(at / 300_000) * 300_000;
 }
 
 function getShade(trip, time) {
@@ -146,20 +157,99 @@ function planWithRisks(trip, { levels, shade, flood, reports, time, trace }) {
   return resultFor(trip, route, { ...shade, flood: floodRisk, snow: snowRisk, time }, trace);
 }
 
-self.onmessage = async ({ data: { id, coords, levels, demo, at, trace, preview } }) => {
+function nearbyLayerEdges(trip) {
+  if (trip.layerEdges) return trip.layerEdges;
+  const { graph, baseline } = trip;
+  const edges = new Set(baseline.edgeIds);
+  const interval = Math.max(230, baseline.distanceM / 22);
+  let walked = interval;
+  for (const [i, node] of baseline.path.entries()) {
+    if (walked >= interval || i === baseline.path.length - 1) {
+      const [lat, lon] = graph.point(node);
+      for (const edge of graph.nearbyEdges([lat - 0.0022, lon - 0.0029, lat + 0.0022, lon + 0.0029])) {
+        edges.add(edge);
+      }
+      walked = 0;
+    }
+    if (i < baseline.edgeIds.length) walked += graph.length(baseline.edgeIds[i]);
+  }
+  trip.layerEdges = [...edges];
+  return trip.layerEdges;
+}
+
+function hazardLines(trip, score, { min, strong, covers }) {
+  const { graph } = trip;
+  const edges = nearbyLayerEdges(trip);
+  const step = Math.max(1, Math.ceil(edges.length / 3800));
+  const lines = [[], []];
+  for (let i = 0; i < edges.length; i += step) {
+    const id = edges[i];
+    const a = graph.point(graph.from[id]);
+    const b = graph.point(graph.to[id]);
+    if (covers && (!covers(a) || !covers(b))) continue;
+    const exposure = score(id);
+    if (exposure > 0 && exposure >= min) lines[Number(exposure >= strong)].push([a, b]);
+  }
+  return lines;
+}
+
+async function showLayer({ id, coords, demo, at, layer }) {
+  latestLayerRequest = id;
+  if (layer === "none") return;
+  const send = (state, lines = []) => {
+    if (id === latestLayerRequest) self.postMessage({ kind: "layer", id, layer, state, lines });
+  };
+  try {
+    const trip = await getTrip(coords, demo);
+    if (id !== latestLayerRequest) return;
+    if (trip.error) return send("no-trip");
+    const { graph } = trip;
+    let score;
+    let options;
+    if (layer === "heat") {
+      const { sun, covers } = await getShade(trip, modelTime(at));
+      if (sun === night) return send("night");
+      if (!sun) return send("unavailable");
+      score = (edge) => sun.get(edge);
+      options = { min: 0.25, strong: 0.75, covers };
+    } else if (layer === "flood") {
+      const flood = await getFloodModel();
+      if (!flood) return send("unavailable");
+      trip.floodRisk ??= floodEdgeRisk(graph, flood);
+      score = (edge) => trip.floodRisk(graph.edge(edge));
+      options = { min: 0, strong: 0.55 };
+    } else {
+      const reports = await recentSnowReports(at);
+      if (!reports) return send("unavailable");
+      if (!reports.length) return send("empty");
+      if (trip.reports !== reports) {
+        trip.reports = reports;
+        trip.snowRisk = snowEdgeRisk(graph, reports);
+      }
+      score = (edge) => trip.snowRisk(graph.edge(edge));
+      options = { min: 0, strong: 0.65 };
+    }
+    if (id !== latestLayerRequest) return;
+    const lines = hazardLines(trip, score, options);
+    send(lines.some((group) => group.length) ? "ready" : "empty", lines);
+  } catch (error) {
+    console.error(error);
+    send("unavailable");
+  }
+}
+
+async function calculatePlan({ id, coords, levels, demo, at, trace, preview }) {
   latestRequest = id;
   const send = (kind, data) => {
     if (id === latestRequest) self.postMessage({ id, kind, ...data });
   };
   try {
-    const key = `${demo}:${coords.flat().join(",")}`;
-    if (currentTrip?.key !== key) currentTrip = { key, result: buildTrip(coords, demo) };
-    const trip = await currentTrip.result;
+    const trip = await getTrip(coords, demo);
     if (id !== latestRequest) return;
     if (trip.error) return send("error", { message: trip.error });
 
     if (preview) send("preview", { result: resultFor(trip, trip.baseline, {}, false) });
-    const time = Math.floor(at / 300_000) * 300_000;
+    const time = modelTime(at);
     let reports = levels.winter ? undefined : null;
     const waitingForReports = levels.winter ? recentSnowReports(at).then((result) => {
       reports = result;
@@ -183,4 +273,9 @@ self.onmessage = async ({ data: { id, coords, levels, demo, at, trace, preview }
     if (id === latestRequest) currentTrip = null;
     send("error", { message: "Walking data couldn’t load. Try choosing a location again." });
   }
+}
+
+self.onmessage = ({ data }) => {
+  if (data.type === "layer") return showLayer(data);
+  return calculatePlan(data);
 };

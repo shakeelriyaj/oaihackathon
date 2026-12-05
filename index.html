@@ -46,6 +46,7 @@
           <div class="trip-actions">
             <button id="trip-map-pick" type="button" class="button" aria-pressed="false" disabled><i class="icon pin" aria-hidden="true"></i> Pick on map</button>
             <button id="trip-reset" type="button" class="button" disabled><i class="icon reset" aria-hidden="true"></i> Reset trip</button>
+            <button id="manhattan-example" type="button" class="button">Try Manhattan</button>
           </div>
           <p id="trip-status" class="trip-status" role="status">Looking up your walk…</p>
         </form>
@@ -88,6 +89,10 @@
             <div class="preferences-content">
               <p class="panel-hint">Stronger avoidance can add walking time.</p>
               <div id="hazard-levels" class="hazard-levels"></div>
+              <div class="hazard-actions">
+                <p id="hazard-draft" class="panel-hint" role="status"></p>
+                <button id="apply-hazards" class="button" type="button" disabled>Apply settings</button>
+              </div>
             </div>
           </details>
         </div>
@@ -98,6 +103,12 @@
       <div class="map-frame">
         <div id="map" role="region" aria-label="Interactive map of the walking trip"></div>
         <div class="map-controls">
+          <select id="map-layer" class="map-button layer-select" aria-label="Hazard map layer" title="Hazard map layer">
+            <option value="none">Map layers</option>
+            <option value="heat">Heat</option>
+            <option value="flood">Flood</option>
+            <option value="winter">Blizzard</option>
+          </select>
           <button id="graph-toggle" class="button map-button" type="button" aria-pressed="false"><i class="icon layers" aria-hidden="true"></i> <span>A* graph</span></button>
           <button id="map-focus" class="button map-button focus-button" type="button" aria-label="Fit map to trip" title="Fit map to trip"><i class="icon locate" aria-hidden="true"></i></button>
         </div>
