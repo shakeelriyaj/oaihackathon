@@ -1,5 +1,4 @@
 import { cityBounds } from "./city.js";
-import { setupLiveFeeds, sourceItem } from "./live.js";
 import { localClock } from "./model.js";
 import { setupTripInputs } from "./trip.js";
 
@@ -24,31 +23,13 @@ const hazards = [
   { key: "winter", label: "Blizzard", basis: "Recent NYC311 reports", icon: "snow" },
 ];
 const coverage = "Walking only · All five NYC boroughs";
-const colors = { route: "#1b695b", shortest: "#65716f", sunny: "#f6c36d", search: "#6e58b0" };
-const mapLayers = {
-  heat: {
-    colors: ["#e65a39", "#ad182d"], labels: ["25–74% direct sun", "75%+ direct sun"],
-    empty: "No nearby streets meet the sun threshold.",
-  },
-  flood: {
-    colors: ["#2785cc", "#174ba0"], labels: ["Modeled flood risk", "Higher modeled flood risk"],
-    empty: "No modeled flood risk on nearby streets.",
-  },
-  winter: {
-    colors: ["#9262bd", "#673092"], labels: ["Near a sidewalk report", "Closest to a sidewalk report"],
-    empty: "No recent snow or ice reports near this walk.",
-  },
-};
+const colors = { route: "#1b695b", shortest: "#65716f", sunny: "#f6c36d" };
 
 let places = defaultPlaces;
 let picking;
 let fitPending = true;
 let request = 0;
-let layerRequest = 0;
 let schedule;
-let layerSchedule;
-let layerState = "idle";
-let currentPlan;
 let hasPath = false;
 let fitted = false;
 
@@ -60,18 +41,10 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 }).addTo(map);
 
-const layerPane = map.createPane("hazardStreets");
-layerPane.style.zIndex = 390;
-layerPane.style.pointerEvents = "none";
-const hazardCanvas = L.canvas({ pane: "hazardStreets", padding: 0.15 });
-const streetLayers = [4, 5].map((weight) => L.polyline([], {
-  pane: "hazardStreets", renderer: hazardCanvas, interactive: false, opacity: 0.83, weight,
-}).addTo(map));
 const canvas = L.canvas({ padding: 0.2 });
 const pathLayer = (options) => L.polyline([], {
   renderer: canvas, interactive: false, smoothFactor: 1.25, ...options,
 }).addTo(map);
-const explored = pathLayer({ color: colors.search, weight: 2, opacity: 0.45 });
 const shortest = pathLayer({ color: colors.shortest, weight: 4, opacity: 0.72, dashArray: "7 8" });
 const outline = pathLayer({ color: "#fff", weight: 10, opacity: 0.96 });
 const selected = pathLayer({ color: colors.route, weight: 7 });
@@ -87,9 +60,6 @@ const markers = ["start", "goal"].map((key, i) => L.marker(places[key].coord, {
   }),
 }).addTo(map));
 
-const graphToggle = $("#graph-toggle");
-const layerSelect = $("#map-layer");
-const graphShown = () => graphToggle.getAttribute("aria-pressed") === "true";
 const worker = new Worker(new URL("./planner-worker.js", import.meta.url), { type: "module" });
 const sheet = $("#route-sheet");
 const sheetToggle = $("#sheet-toggle");
@@ -175,7 +145,6 @@ function updatePath(result) {
   const lines = result?.path ?? [];
   const reveal = !hasPath && lines.length && !reducedMotion.matches;
   hasPath = !!lines.length;
-  explored.setLatLngs(graphShown() ? result?.graph?.lines ?? [] : []);
   shortest.setLatLngs(result?.shortest ?? []);
   outline.setLatLngs(lines);
   selected.setLatLngs(lines);
@@ -186,31 +155,14 @@ function updatePath(result) {
     });
   }
   renderLegend(result);
-
-  const graphSummary = $("#graph-summary");
-  graphSummary.hidden = !graphShown() || !result?.graph;
-  if (!graphSummary.hidden) {
-    graphSummary.textContent = `A* visited ${result.graph.nodes.toLocaleString()} nodes and explored ${result.graph.edges.toLocaleString()} edges.`;
-  }
 }
 
 function renderLegend(result) {
   const legend = $("#map-legend");
   const items = [];
-  const layer = mapLayers[layerSelect.value];
   if (hasPath) items.push(["Selected walk", colors.route]);
   if (result?.shortest.length) items.push(["Shortest walk", colors.shortest, true]);
-  if (result?.sunny.length && layer !== mapLayers.heat) items.push(["Mostly in sun", colors.sunny]);
-  if (graphShown() && result?.graph?.lines.length) items.push(["A* explored", colors.search]);
-  if (layerState === "ready") layer.labels.forEach((label, i) => items.push([label, layer.colors[i]]));
-  const layerNote = {
-    loading: "Checking streets near your walk…",
-    ready: "Hazard layer shows streets near this walk.",
-    night: "The sun is below the horizon.",
-    "no-trip": "Choose a connected walk to see the hazard layer.",
-    unavailable: "The selected hazard data is unavailable.",
-    empty: layer?.empty,
-  }[layerState];
+  if (result?.sunny.length) items.push(["Mostly in sun", colors.sunny]);
   legend.replaceChildren(...items.map(([label, color, dashed]) => {
     const item = document.createElement("li");
     const symbol = document.createElement("span");
@@ -219,41 +171,8 @@ function renderLegend(result) {
     item.append(symbol, label);
     return item;
   }));
-  if (layerNote) {
-    const note = document.createElement("li");
-    note.className = "layer-note";
-    note.textContent = layerNote;
-    legend.append(note);
-  }
-  legend.hidden = !items.length && !layerNote;
+  legend.hidden = !items.length;
 }
-
-function requestLayer() {
-  const id = ++layerRequest;
-  const layer = layerSelect.value;
-  const config = mapLayers[layer];
-  cancelAnimationFrame(layerSchedule);
-  layerState = config ? "loading" : "idle";
-  streetLayers.forEach((line) => line.setLatLngs([]));
-  sunny.setStyle({ color: layer === "heat" ? config.colors[0] : colors.sunny });
-  renderLegend(currentPlan);
-  layerSchedule = requestAnimationFrame(() => worker.postMessage({
-    type: "layer", id, layer, at: Date.now(),
-    coords: [places.start.coord, places.goal.coord], demo: places === defaultPlaces,
-  }));
-}
-
-function receiveLayer(data) {
-  if (data.id !== layerRequest) return;
-  layerState = data.state;
-  const config = mapLayers[data.layer];
-  streetLayers.forEach((line, index) => {
-    line.setStyle({ color: config.colors[index] });
-    line.setLatLngs(data.lines[index] ?? []);
-  });
-  renderLegend(currentPlan);
-}
-layerSelect.addEventListener("change", requestLayer);
 
 const minutes = (meters) => `${(meters / 75).toFixed(1)} min`;
 const miles = (meters) => `${(meters / 1609.344).toFixed(2)} mi`;
@@ -302,7 +221,7 @@ function requestPlan() {
       coords: [places.start.coord, places.goal.coord],
       demo: places === defaultPlaces,
       at: Date.now(),
-      trace: graphShown(),
+      trace: false,
       preview: !hasPath,
       levels,
     });
@@ -310,7 +229,6 @@ function requestPlan() {
 }
 
 worker.addEventListener("message", ({ data }) => {
-  if (data.kind === "layer") return receiveLayer(data);
   if (data.id !== request) return;
   if (data.kind === "error") {
     if (fitPending) fitMap();
@@ -320,8 +238,7 @@ worker.addEventListener("message", ({ data }) => {
     routeStatus(data.message);
     return;
   }
-  currentPlan = data.result;
-  showResult(currentPlan, { preview: data.kind === "preview", snowPending: data.snowPending });
+  showResult(data.result, { preview: data.kind === "preview", snowPending: data.snowPending });
 });
 worker.addEventListener("error", () => {
   $("#route-skeleton").hidden = true;
@@ -333,13 +250,11 @@ function changeTrip(nextPlaces, fit = true) {
   if (mobile.matches && fit) setSheetExpanded(false);
   [places.start, places.goal].forEach((place, i) => markers[i].setLatLng(place.coord));
   fitPending = fit;
-  currentPlan = null;
   $("#sheet-time").textContent = "Finding a walk…";
   $("#sheet-sun").textContent = "";
   $("#route-results").hidden = true;
   updatePath(null);
   requestPlan();
-  requestLayer();
 }
 
 const tripInputs = setupTripInputs({
@@ -375,7 +290,6 @@ $("#manhattan-example").addEventListener("click", () => {
   setPicking(null);
   tripInputs.setPlaces(manhattanPlaces);
   tripStatus("Manhattan example loaded.");
-  layerSelect.value = "heat";
   changeTrip(manhattanPlaces);
 });
 
@@ -389,16 +303,6 @@ map.on("click", ({ latlng }) => {
   tripInputs.setPlaces(places);
   setPicking(pickingStart ? "goal" : null);
   if (!picking) tripStatus(coverage);
-});
-
-$("#map-focus").addEventListener("click", () => {
-  if (mobile.matches) setSheetExpanded(false);
-  fitMap(currentPlan?.path, currentPlan?.shortest);
-});
-graphToggle.addEventListener("click", () => {
-  graphToggle.setAttribute("aria-pressed", String(!graphShown()));
-  if (graphShown()) requestPlan();
-  else updatePath(currentPlan);
 });
 
 $("#hazard-levels").innerHTML = hazards.map(({ key, label, icon, basis }) => `
@@ -433,15 +337,5 @@ applyHazards.addEventListener("click", () => {
   requestPlan();
 });
 
-const sources = [
-  ["Heat · Building shadows", "NYC building heights and solar geometry estimate the time and fraction of a walk in direct sun. The estimate uses building shadows at departure time and omits clouds and tree shade.", [["NYC Building Footprints", "https://data.cityofnewyork.us/d/5zhs-2jue"], ["NOAA solar equations", "https://gml.noaa.gov/grad/solcalc/solareqns.PDF"]]],
-  ["Flood · NYC stormwater model", "Routes can avoid streets in DEP’s 2.13-inch-per-hour stormwater scenario. These zones describe modeled susceptibility. Current street-water depth varies with rainfall and drainage.", [["NYC DEP moderate flood model", "https://services2.arcgis.com/IsDCghZ73NgoYoz5/ArcGIS/rest/services/Moderate_Current_Sea_Levels/FeatureServer/0"]]],
-  ["Blizzard · Recent sidewalk reports", "Blizzard avoidance uses geolocated NYC311 sidewalk snow or ice requests from the past 72 hours. Segments within 65 m of reports can receive a routing penalty. Report coverage varies by location.", [["NYC311 service requests", "https://data.cityofnewyork.us/d/erm2-nwe9"]]],
-  ["Trip search and A*", "NYC GeoSearch and OpenStreetMap suggest locations in all five boroughs. A* combines walking distance and the penalties for enabled hazards. Walking times assume 75 m/min.", [["NYC GeoSearch", "https://geosearch.planninglabs.nyc/docs/"], ["OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"]]],
-  ["Live feeds", "NWS warnings for Gowanus and the Battery tide gauge provide live context in their own panel.", [["NWS alerts", "https://www.weather.gov/documentation/services-web-alerts"], ["NOAA tide API", "https://api.tidesandcurrents.noaa.gov/api/prod/"]]],
-];
-$("#source-list").replaceChildren(...sources.map((args) => sourceItem(...args)));
-$("#sources-open").addEventListener("click", () => $("#sources-dialog").showModal());
-setupLiveFeeds($("#live-dialog"), $("#live-open"), $("#live-refresh"), $("#live-results"));
 tripStatus(coverage);
 requestPlan();

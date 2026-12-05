@@ -17,10 +17,6 @@
         <span class="brand-mark"><i class="icon route" aria-hidden="true"></i></span>
         <span>Climate<span class="brand-accent">Route</span></span>
       </a>
-      <div class="top-actions">
-        <button id="live-open" class="button live-button" type="button"><span class="live-dot"></span><span>Live feeds</span></button>
-        <button id="sources-open" class="button source-button" type="button" aria-label="Sources"><i class="icon database" aria-hidden="true"></i><span>Sources</span></button>
-      </div>
     </header>
 
     <div class="planner-stack">
@@ -78,7 +74,6 @@
               </dl>
               <p id="route-note" class="panel-hint"></p>
             </div>
-            <p id="graph-summary" class="graph-summary" hidden></p>
           </section>
           <details id="preferences" class="preferences">
             <summary class="preferences-heading">
@@ -102,29 +97,9 @@
     <section class="map-card" aria-label="NYC walking trip map">
       <div class="map-frame">
         <div id="map" role="region" aria-label="Interactive map of the walking trip"></div>
-        <div class="map-controls">
-          <select id="map-layer" class="map-button layer-select" aria-label="Hazard map layer" title="Hazard map layer">
-            <option value="none">Map layers</option>
-            <option value="heat">Heat</option>
-            <option value="flood">Flood</option>
-            <option value="winter">Blizzard</option>
-          </select>
-          <button id="graph-toggle" class="button map-button" type="button" aria-pressed="false"><i class="icon layers" aria-hidden="true"></i> <span>A* graph</span></button>
-          <button id="map-focus" class="button map-button focus-button" type="button" aria-label="Fit map to trip" title="Fit map to trip"><i class="icon locate" aria-hidden="true"></i></button>
-        </div>
         <ul id="map-legend" class="map-legend" aria-label="Map legend" hidden></ul>
       </div>
     </section>
   </main>
-
-  <dialog id="sources-dialog" class="dialog" aria-labelledby="sources-title">
-    <header><div><h2 id="sources-title">Sources &amp; methods</h2></div><form method="dialog"><button class="button close" aria-label="Close sources"><i class="icon close-icon" aria-hidden="true"></i></button></form></header>
-    <div id="source-list" class="source-list"></div>
-  </dialog>
-  <dialog id="live-dialog" class="dialog" aria-labelledby="live-title">
-    <header><div><h2 id="live-title">Live NYC feeds</h2><p>Current weather alerts and harbor water levels.</p></div><form method="dialog"><button class="button close" aria-label="Close live feeds"><i class="icon close-icon" aria-hidden="true"></i></button></form></header>
-    <div id="live-results" class="source-list" aria-live="polite"></div>
-    <div class="dialog-actions"><button id="live-refresh" class="button" type="button"><i class="icon reset" aria-hidden="true"></i> Refresh feeds</button></div>
-  </dialog>
 </body>
 </html>
