@@ -5,6 +5,7 @@
 !/basemap.js
 !/planner-worker.js
 !/flood-live.js
+!/flood-proximity.js
 !/model.js
 !/routing.js
 !/trip.js

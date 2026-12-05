@@ -1,6 +1,7 @@
 import { addBasemap } from "./basemap.js";
 import { cityBounds } from "./city.js";
 import { floodRefreshMs } from "./flood-live.js";
+import { setupFloodProximity } from "./flood-proximity.js";
 import { setupHazardReports } from "./hazard-reports.js";
 import { localClock } from "./model.js";
 import { setupTripInputs } from "./trip.js";
@@ -89,6 +90,7 @@ const markers = ["start", "goal"].map((key, i) => L.marker(places[key].coord, {
 
 const layerSelect = $("#map-layer");
 const worker = new Worker(new URL("./planner-worker.js", import.meta.url), { type: "module" });
+const floodProximity = setupFloodProximity(requestPlan);
 const sheet = $("#route-sheet");
 const sheetToggle = $("#sheet-toggle");
 const sheetScroll = $("#sheet-scroll");
@@ -312,6 +314,7 @@ function requestPlan() {
       at: Date.now(),
       preview: !hasPath,
       levels,
+      watchFlood: floodProximity.enabled,
     });
   });
 }
@@ -320,6 +323,7 @@ worker.addEventListener("message", ({ data }) => {
   if (data.kind === "layer") return receiveLayer(data);
   if (data.id !== request) return;
   if (data.kind === "error") {
+    floodProximity.update({ floodState: "unavailable" });
     if (fitPending) fitMap();
     fitPending = false;
     $("#route-skeleton").hidden = true;
@@ -328,15 +332,18 @@ worker.addEventListener("message", ({ data }) => {
     return;
   }
   currentPlan = data.result;
+  if (data.kind === "plan") floodProximity.update(currentPlan);
   showResult(currentPlan, { preview: data.kind === "preview", snowPending: data.snowPending });
 });
 worker.addEventListener("error", () => {
+  floodProximity.update({ floodState: "unavailable" });
   $("#route-skeleton").hidden = true;
   routeStatus("The route planner couldn’t start. Refresh to try again.");
 });
 
 function changeTrip(nextPlaces, fit = true) {
   places = nextPlaces;
+  floodProximity.reset();
   if (mobile.matches && fit) setSheetExpanded(false);
   [places.start, places.goal].forEach((place, i) => markers[i].setLatLng(place.coord));
   fitPending = fit;
@@ -443,6 +450,6 @@ setupHazardReports();
 
 setInterval(() => {
   if (document.hidden) return;
-  if (levels.flood) requestPlan();
+  if (levels.flood || floodProximity.enabled) requestPlan();
   if (layerSelect.value === "flood") requestLayer();
 }, floodRefreshMs);

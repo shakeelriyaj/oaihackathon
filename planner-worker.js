@@ -126,7 +126,7 @@ function segmentRuns(path, edgeIds, matches) {
   return lines;
 }
 
-function resultFor(trip, route, { sun, covers, flood, snow, time }, trace) {
+function resultFor(trip, route, { sun, covers, flood, snow, time, watchFlood }, trace) {
   const { graph, baseline } = trip;
   const path = route.path.map(graph.point);
   const isCovered = sun && (!covers || path.every(covers));
@@ -134,15 +134,22 @@ function resultFor(trip, route, { sun, covers, flood, snow, time }, trace) {
     && route.edgeIds.every((id, i) => id === baseline.edgeIds[i]);
   const affectedMeters = (risk) => risk ? exposureMeters(graph, route, (edge) => Number(risk(edge) > 0)) : null;
 
+  const shortest = sameRoute ? [] : baseline.path.map(graph.point);
+  const inFloodZone = (id) => flood.risk(graph.edge(id)) > 0;
+
   return {
     path,
-    shortest: sameRoute ? [] : baseline.path.map(graph.point),
+    shortest,
     distance: route.distanceM,
     shortestDistance: baseline.distanceM,
     sunMeters: isCovered ? exposureMeters(graph, route, ({ id }) => sun.get(id)) : null,
     sunny: isCovered ? segmentRuns(path, route.edgeIds, (id) => sun.get(id) >= 0.5) : [],
     floodState: flood?.state,
     floodMeters: affectedMeters(flood?.risk),
+    floodSegments: watchFlood && flood?.risk ? [
+      ...segmentRuns(path, route.edgeIds, inFloodZone),
+      ...(sameRoute ? [] : segmentRuns(shortest, baseline.edgeIds, inFloodZone)),
+    ] : [],
     snowMeters: affectedMeters(snow),
     time,
     graph: trace ? describeSearch(graph, route) : null,
@@ -159,7 +166,7 @@ function describeSearch(graph, route) {
   return { lines, nodes: route.visited.length, edges: route.exploredEdges.length };
 }
 
-function planWithRisks(trip, { levels, shade, flood, reports, time, trace }) {
+function planWithRisks(trip, { levels, shade, flood, reports, time, trace, watchFlood }) {
   const { graph, baseline } = trip;
   if (reports && trip.reports !== reports) {
     trip.reports = reports;
@@ -177,7 +184,7 @@ function planWithRisks(trip, { levels, shade, flood, reports, time, trace }) {
     levels: weightLevels, sun: shade.sun, shadeCovers: shade.covers, modeledFlood: flood?.risk, snow: snowRisk, trace,
   });
   const route = selected.path.length ? selected : shortest;
-  return resultFor(trip, route, { ...shade, flood, snow: snowRisk, time }, trace);
+  return resultFor(trip, route, { ...shade, flood, snow: snowRisk, time, watchFlood }, trace);
 }
 
 function nearbyLayerEdges(trip) {
@@ -253,7 +260,7 @@ async function showLayer({ id, coords, demo, at, layer }) {
   }
 }
 
-async function calculatePlan({ id, coords, levels, demo, at, trace, preview }) {
+async function calculatePlan({ id, coords, levels, demo, at, trace, preview, watchFlood }) {
   latestRequest = id;
   const send = (kind, data) => {
     if (id === latestRequest) self.postMessage({ id, kind, ...data });
@@ -271,10 +278,10 @@ async function calculatePlan({ id, coords, levels, demo, at, trace, preview }) {
     }) : null;
     const [shade, flood] = await Promise.all([
       getShade(trip, time),
-      levels.flood ? liveFloodRisk(trip, at) : null,
+      levels.flood || watchFlood ? liveFloodRisk(trip, at) : null,
     ]);
     if (id !== latestRequest) return;
-    const options = { levels, shade, flood, time, trace };
+    const options = { levels, shade, flood, time, trace, watchFlood };
     if (reports === undefined) {
       send("plan", { result: planWithRisks(trip, options), snowPending: true });
       await waitingForReports;

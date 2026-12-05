@@ -222,6 +222,9 @@ h2 { font-size: 16px; line-height: 1.24; letter-spacing: -.018em; font-weight: 6
 #route-delta { margin-top: 6px; color: var(--accent); font-weight: 650; }
 #route-note { margin-top: 7px; }
 #flood-credit { margin-top: 4px; font-size: 11px; }
+.flood-proximity { display: grid; justify-items: start; gap: 6px; margin-top: 9px; }
+.flood-proximity .button { min-height: 34px; }
+.flood-warning { display: grid; gap: 4px; padding: 9px 10px; border: 1px solid #b67456; border-radius: 10px; color: #6c321c; background: #fff3e8; font-size: 12px; }
 #route-skeleton { display: grid; grid-template-columns: 1.12fr 1fr; gap: 7px; }
 #route-skeleton > * { min-height: 58px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-muted); }
 #route-skeleton > :first-child { background: var(--accent-soft); }
