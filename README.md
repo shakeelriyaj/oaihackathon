@@ -1,6 +1,6 @@
 # ClimateRoute NYC
 
-One interactive NYC map with a Gowanus walking trip, modeled building shade, a FloodNet flash-flood replay, a February 2026 blizzard replay, and live NWS alerts and NOAA tide data.
+One walking map for all five NYC boroughs with address and place suggestions and independent heat, flood, and blizzard priorities.
 
 ## Run
 
@@ -10,20 +10,34 @@ With Python 3 installed, run through a local HTTP server.
 npm run dev
 ```
 
-Open **http://127.0.0.1:4173**. Alternatively run `python3 -m http.server 4173 --bind 127.0.0.1` from this directory. The app uses browser JavaScript and bundled Leaflet. No API keys or npm installation are required. The OpenStreetMap basemap and live feeds require an internet connection. The historical data files and local routing work without live API calls.
+Open **http://127.0.0.1:4173**. The app uses browser JavaScript and bundled Leaflet. It requires no API keys or npm installation. NYC GeoSearch, the OpenStreetMap basemap, NYC311 sidewalk reports and live feeds require an internet connection. The app bundles its named places, walking network, building tiles and stormwater model.
+
+## Cloudflare Workers
+
+Deploy the static demo with `npx wrangler deploy` from an authenticated Cloudflare account. The default configuration publishes the web app to a `workers.dev` address. The asset allowlist includes only the browser app, its bundled datasets, and its vendor files.
+
+When an OpenAI feature is added, make the OpenAI request in a Worker handler and read the key from its `env.OPENAI_API_KEY` secret binding. Add the key through the Worker’s **Settings → Variables and Secrets** or run `npx wrangler secret put OPENAI_API_KEY`. Keep the key in Cloudflare’s secret store. The current demo runs without it.
 
 ## Demo sequence
 
-1. Start at the **Carroll peak** in Flood. Use **Before Carroll rises** and **Carroll peak** to compare the shortest walk with the detour. Click **A* graph** to see the streets explored during the search. Click a sensor to change the depth trace.
-2. Switch to **Blizzard**. Select **Travel order**, **Order lifted**, then **Warning canceled**. Toggle between Walk and E-bike to compare the city's advisory with the vehicular restriction. The map's focus button toggles between the trip and the NYC weather stations.
-3. Switch to **Heat**. Move the slider and compare estimated minutes of sun and travel time. Open **Live feeds** to fetch NWS alerts at the demo neighborhood and the latest NOAA harbor-gauge reading.
+1. Choose a start and destination from the suggestions or use **Pick on map**. The walking graph covers all five boroughs. No transit links are included, so disconnected locations require different walking endpoints.
+2. Set **Heat**, **Flood**, and **Blizzard** independently to **Off**, **Light**, **Balanced**, or **Strong**. A* adds the chosen penalties to walking distance. Set all three to Off to compare with the shortest walk.
+3. Compare the walking times and estimated sun exposure. Mostly sunny segments appear in amber. The shortest walk appears as a dashed line when it differs from the selected walk.
+4. Turn on **A* graph** to show a sample of the edges explored and the full search counts.
 
-## Methods and limitations
+## Data and routing
 
-- **Routing.** A* searches a bounded OpenStreetMap walking graph with a straight-line distance heuristic. Edge weights are distance, distance with a sun penalty, or distance with flood-excluded edges. Baseline walking-time estimates use 75 m/min. Visited nodes and explored edges are displayed independently.
-- **Heat.** Building footprints and roof heights are projected using NOAA solar geometry at the selected time. Route sampling uses the mapped street line. Building shade is estimated. Tree shade, cloud cover, thermal comfort, and the two sides of a sidewalk are outside the model.
-- **Flood.** FloodNet (New York University and The City University of New York) published the September 29, 2023 street-sensor series and deployment locations on NYC Open Data. The demo excludes graph segments within 32 m of a sensor with at least 4 inches in its most recent sample at replay time. This radius and threshold are visualization assumptions. It preserves sample timestamps and limits carry-forward to five minutes inside each series. Flooding elsewhere may be unobserved, and any detour remains unverified.
-- **Blizzard.** NOAA Central Park daily snowfall, LaGuardia terminal observations archived by Iowa State, archived NWS warnings, and the NYC emergency order are distinct evidence sources. The total snowfall is a storm summary. Winter decisions rely on the order and warnings. Airport visibility is never used to score individual sidewalks, and the walking graph does not generate e-bike routes.
-- **Live feeds.** NWS notices refer to an area. The Battery reading is referenced to mean higher high water. These feeds appear in a separate panel without changing the historical A* graph.
+- **Walking.** NYC Planning GeoSearch supplies address suggestions. An offline list of named OpenStreetMap places supplements it. Start and destination snap to mapped walking nodes within 120 m. A* uses a straight-line heuristic and a nonnegative cost of distance plus the selected hazard penalties. Time estimates use a constant 75 m/min. The graph includes mapped pedestrian bridges and omits ferry, transit and other vehicle links.
+- **Heat.** Citywide building footprints and roof heights are loaded along the shortest walk’s corridor. NOAA solar geometry estimates direct sun at approximately the current time. Heat-aware alternatives stay in the loaded model area. The estimate uses building geometry, including a bounded shadow reach for low sun.
+- **Flood.** NYC DEP’s modeled moderate 2.13 in/h rainfall scenario describes flood susceptibility at current sea levels. The app samples the two modeled flood categories on a roughly 15 m grid.
+- **Blizzard.** The app retrieves NYC311 sidewalk snow and ice reports from the preceding 72 hours when Blizzard is enabled. Walking segments within 65 m of a report receive a penalty. The summary distinguishes a feed failure from a route with no nearby reports.
+- **Live.** NWS notices for Gowanus and NOAA water levels at The Battery appear in a separate current-conditions panel.
+- **Map rendering.** A web worker loads the graphs, estimates exposure and runs A*. The UI reuses a small set of canvas paths, and pan and zoom leave route calculations alone.
 
-OpenStreetMap contributors supply the bundled walking graph under the [Open Database License](https://www.openstreetmap.org/copyright). The web map uses [OpenStreetMap standard tiles](https://operations.osmfoundation.org/policies/tiles/). Original sources and modeling notes are linked in the app.
+## Refresh bundled data
+
+- **Walking and named places:** use the [BBBike New York extract](https://download.bbbike.org/osm/bbbike/NewYork/NewYork.osm.pbf) and [NYC Planning borough boundaries](https://data.cityofnewyork.us/d/wh2p-dxnf). Run `python3 scripts/build_nyc_network.py NewYork.osm.pbf boroughs.geojson data` with `osmium` and `shapely`.
+- **Shade tiles:** use the [NYC OTI building footprints](https://services2.arcgis.com/IsDCghZ73NgoYoz5/ArcGIS/rest/services/NYC_Building_Footprint/FeatureServer/0) shapefile in WGS 84. Run `python3 scripts/build_nyc_shade_tiles.py buildings.zip data/nyc-shade` with `pyshp`.
+- **Flood grid:** export the two [DEP moderate flood categories](https://services2.arcgis.com/IsDCghZ73NgoYoz5/ArcGIS/rest/services/Moderate_Current_Sea_Levels/FeatureServer/0) as WGS 84 GeoJSON. Run `python3 scripts/build_flood_grid.py flood.geojson data/nyc-flood.bin.gz` with `rasterio`.
+
+OpenStreetMap contributors supply the bundled walking graph and named-place index under the [Open Database License](https://www.openstreetmap.org/copyright). The web map uses [OpenStreetMap standard tiles](https://operations.osmfoundation.org/policies/tiles/).
