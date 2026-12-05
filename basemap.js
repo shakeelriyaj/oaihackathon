@@ -4,19 +4,19 @@ const vectorCredit = '<a href="https://openfreemap.org/">OpenFreeMap</a> · '
   + '<a href="https://openmaptiles.org/">&copy; OpenMapTiles</a> · ' + osmCredit;
 
 const landColors = {
-  background: "#f1f0ed",
-  park: "#e2e9de",
-  landcover_wood: "#d7e1d3",
-  landcover_grass: "#e0e8dc",
-  landuse_pitch: "#dce5d8",
-  landuse_track: "#e1e7dc",
-  landuse_cemetery: "#e2e8dd",
-  landuse_hospital: "#eae6e8",
-  landuse_school: "#ece9e2",
-  landcover_sand: "#f0ebe1",
-  aeroway_fill: "#e6e5e2",
-  water: "#d5e2e9",
-  building: "#e8e5e0",
+  background: "#f1f3f2",
+  park: "#b8e3c5",
+  landcover_wood: "#a7d8b0",
+  landcover_grass: "#b7ddba",
+  landuse_pitch: "#a9d5b4",
+  landuse_track: "#c2d9c1",
+  landuse_cemetery: "#d0e3ce",
+  landuse_hospital: "#ece7ed",
+  landuse_school: "#eeeade",
+  landcover_sand: "#f2ead6",
+  aeroway_fill: "#e1e5e8",
+  water: "#a2d8e6",
+  building: "#e2e6e5",
 };
 const omittedLayers = new Set([
   "park_outline", "landuse_residential", "landcover_wetland", "building-3d",
@@ -25,13 +25,13 @@ const omittedLayers = new Set([
 
 function roadColor(id) {
   if (id.endsWith("_casing")) {
-    if (/motorway|trunk/.test(id)) return "#b6b5b1";
-    if (/primary|secondary|tertiary|_link/.test(id)) return "#d2d0cc";
-    return "#dfddd8";
+    if (/motorway|trunk/.test(id)) return "#869fb5";
+    if (/primary|secondary|tertiary|_link/.test(id)) return "#c4ced3";
+    return "#d5dede";
   }
-  if (/motorway|trunk/.test(id)) return "#e4e1db";
-  if (id.includes("rail")) return "#d7d4cf";
-  if (id.includes("path")) return "#d1d3cc";
+  if (/motorway|trunk/.test(id)) return "#b5c9d9";
+  if (id.includes("rail")) return "#c5ced1";
+  if (id.includes("path")) return "#d9e3dc";
   return "#ffffff";
 }
 
@@ -61,15 +61,15 @@ function styleBasemap(style) {
     }
     if (source === "transportation_name" && id.startsWith("highway-name-")) {
       layout["symbol-spacing"] = 300;
-      paint["text-color"] = "#464644";
+      paint["text-color"] = "#45525b";
       paint["text-halo-color"] = "#ffffff";
     }
     if (id.startsWith("highway-shield-") || id === "road_shield_us") {
       layer.filter = ["all", ["has", "ref_length"], layer.filter];
     }
     if ((source === "waterway" && type === "symbol") || source === "water_name") {
-      paint["text-color"] = "#466173";
-      paint["text-halo-color"] = "#e8f0f3";
+      paint["text-color"] = "#31768c";
+      paint["text-halo-color"] = "#c5e8ef";
     }
     if (id === "poi_r1") {
       layer.minzoom = 13;
@@ -78,7 +78,7 @@ function styleBasemap(style) {
       ]];
       layout["text-font"] = ["Noto Sans Regular"];
       layout["icon-size"] = 0.8;
-      paint["text-color"] = ["match", ["get", "class"], ["park", "garden"], "#49614d", "#5d5865"];
+      paint["text-color"] = ["match", ["get", "class"], ["park", "garden"], "#2d7054", "#675a83"];
     }
     if (id === "poi_transit") {
       layer.minzoom = 13;
@@ -89,7 +89,7 @@ function styleBasemap(style) {
     if (id === "label_other") {
       layer.maxzoom = 16;
       layout["text-font"] = ["Noto Sans Bold"];
-      paint["text-color"] = "#535350";
+      paint["text-color"] = "#48545b";
     }
   }
   return style;
