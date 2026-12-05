@@ -3,11 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f8f7f2">
+  <meta name="theme-color" content="#fcfcfb">
   <title>ClimateRoute · NYC</title>
   <link rel="stylesheet" href="./vendor/leaflet.css">
+  <link rel="stylesheet" href="./vendor/maplibre/maplibre-gl.css">
   <link rel="stylesheet" href="./styles.css">
   <script defer src="./vendor/leaflet.js"></script>
+  <script defer src="./vendor/maplibre/maplibre-gl.js"></script>
+  <script defer src="./vendor/maplibre/leaflet-maplibre-gl.js"></script>
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -17,10 +20,6 @@
         <span class="brand-mark"><i class="icon route" aria-hidden="true"></i></span>
         <span>Climate<span class="brand-accent">Route</span></span>
       </a>
-      <div class="top-actions">
-        <button id="live-open" class="button live-button" type="button"><span class="live-dot"></span><span>Live feeds</span></button>
-        <button id="sources-open" class="button source-button" type="button" aria-label="Sources"><i class="icon database" aria-hidden="true"></i><span>Sources</span></button>
-      </div>
     </header>
 
     <div class="planner-stack">
@@ -46,7 +45,7 @@
           <div class="trip-actions">
             <button id="trip-map-pick" type="button" class="button" aria-pressed="false" disabled><i class="icon pin" aria-hidden="true"></i> Pick on map</button>
             <button id="trip-reset" type="button" class="button" disabled><i class="icon reset" aria-hidden="true"></i> Reset trip</button>
-            <button id="manhattan-example" type="button" class="button">Try Manhattan</button>
+            <button id="gowanus-example" type="button" class="button">Try Gowanus</button>
           </div>
           <p id="trip-status" class="trip-status" role="status">Looking up your walk…</p>
         </form>
@@ -73,12 +72,13 @@
               <p id="route-delta" class="panel-hint" hidden></p>
               <dl class="exposures">
                 <div class="exposure"><dt><i class="icon sun" aria-hidden="true"></i> Direct sun</dt><dd id="sun-exposure"></dd></div>
-                <div id="flood-row" class="exposure" hidden><dt><i class="icon waves" aria-hidden="true"></i> Modeled flood zones</dt><dd id="flood-exposure"></dd></div>
+                <div id="flood-row" class="exposure" hidden><dt><i class="icon waves" aria-hidden="true"></i> <span id="flood-label">Live flood check</span></dt><dd id="flood-exposure"></dd></div>
                 <div id="winter-row" class="exposure" hidden><dt><i class="icon snow" aria-hidden="true"></i> Near recent snow or ice reports</dt><dd id="winter-exposure"></dd></div>
               </dl>
+              <p id="flood-note" class="panel-hint" hidden></p>
+              <p id="flood-credit" class="panel-hint" hidden>Weather data from <a href="https://www.weather.gov/documentation/services-web-alerts">NWS</a> and <a href="https://open-meteo.com/">Open-Meteo</a>.</p>
               <p id="route-note" class="panel-hint"></p>
             </div>
-            <p id="graph-summary" class="graph-summary" hidden></p>
           </section>
           <details id="preferences" class="preferences">
             <summary class="preferences-heading">
@@ -88,6 +88,15 @@
             </summary>
             <div class="preferences-content">
               <p class="panel-hint">Stronger avoidance can add walking time.</p>
+              <label class="layer-setting" for="map-layer">
+                Map layer
+                <select id="map-layer" class="layer-select">
+                  <option value="none">Off</option>
+                  <option value="heat" selected>Heat</option>
+                  <option value="flood">Flood</option>
+                  <option value="winter">Blizzard</option>
+                </select>
+              </label>
               <div id="hazard-levels" class="hazard-levels"></div>
               <div class="hazard-actions">
                 <p id="hazard-draft" class="panel-hint" role="status"></p>
@@ -102,29 +111,9 @@
     <section class="map-card" aria-label="NYC walking trip map">
       <div class="map-frame">
         <div id="map" role="region" aria-label="Interactive map of the walking trip"></div>
-        <div class="map-controls">
-          <select id="map-layer" class="map-button layer-select" aria-label="Hazard map layer" title="Hazard map layer">
-            <option value="none">Map layers</option>
-            <option value="heat">Heat</option>
-            <option value="flood">Flood</option>
-            <option value="winter">Blizzard</option>
-          </select>
-          <button id="graph-toggle" class="button map-button" type="button" aria-pressed="false"><i class="icon layers" aria-hidden="true"></i> <span>A* graph</span></button>
-          <button id="map-focus" class="button map-button focus-button" type="button" aria-label="Fit map to trip" title="Fit map to trip"><i class="icon locate" aria-hidden="true"></i></button>
-        </div>
         <ul id="map-legend" class="map-legend" aria-label="Map legend" hidden></ul>
       </div>
     </section>
   </main>
-
-  <dialog id="sources-dialog" class="dialog" aria-labelledby="sources-title">
-    <header><div><h2 id="sources-title">Sources &amp; methods</h2></div><form method="dialog"><button class="button close" aria-label="Close sources"><i class="icon close-icon" aria-hidden="true"></i></button></form></header>
-    <div id="source-list" class="source-list"></div>
-  </dialog>
-  <dialog id="live-dialog" class="dialog" aria-labelledby="live-title">
-    <header><div><h2 id="live-title">Live NYC feeds</h2><p>Current weather alerts and harbor water levels.</p></div><form method="dialog"><button class="button close" aria-label="Close live feeds"><i class="icon close-icon" aria-hidden="true"></i></button></form></header>
-    <div id="live-results" class="source-list" aria-live="polite"></div>
-    <div class="dialog-actions"><button id="live-refresh" class="button" type="button"><i class="icon reset" aria-hidden="true"></i> Refresh feeds</button></div>
-  </dialog>
 </body>
 </html>

@@ -2,8 +2,9 @@
 !/index.html
 !/styles.css
 !/app.js
+!/basemap.js
 !/planner-worker.js
-!/live.js
+!/flood-live.js
 !/model.js
 !/routing.js
 !/trip.js

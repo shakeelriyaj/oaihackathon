@@ -1,4 +1,5 @@
 import { cityGraph, routeShade } from "./city.js";
+import { checkLiveFlood } from "./flood-live.js";
 import { exposureMeters, floodEdgeRisk, loadFloodModel, planWalk, recentSnowReports, snowEdgeRisk } from "./hazards.js";
 import { createShadeModel, solarPosition } from "./model.js";
 import { createGraph, findRoute, nearbySnaps } from "./routing.js";
@@ -29,6 +30,29 @@ function getFloodModel() {
     return null;
   });
   return floodModel;
+}
+
+function floodCheckLocations({ graph, baseline }) {
+  const count = Math.min(5, Math.max(1, Math.ceil(baseline.distanceM / 1500)));
+  const stride = baseline.distanceM / count;
+  const coords = [];
+  let walked = 0;
+  for (const [index, node] of baseline.path.entries()) {
+    if (walked >= (coords.length + 0.5) * stride) coords.push(graph.point(node));
+    if (coords.length === count) break;
+    if (index < baseline.edgeIds.length) walked += graph.length(baseline.edgeIds[index]);
+  }
+  return coords;
+}
+
+async function liveFloodRisk(trip, at) {
+  trip.floodLocations ??= floodCheckLocations(trip);
+  const state = await checkLiveFlood(trip.floodLocations, at);
+  if (state !== "alert" && state !== "rain") return { state };
+  const model = await getFloodModel();
+  if (!model) return { state: "unavailable" };
+  trip.floodRisk ??= floodEdgeRisk(trip.graph, model);
+  return { state, risk: trip.floodRisk };
 }
 
 function snapTrip(graph, coords) {
@@ -117,7 +141,8 @@ function resultFor(trip, route, { sun, covers, flood, snow, time }, trace) {
     shortestDistance: baseline.distanceM,
     sunMeters: isCovered ? exposureMeters(graph, route, ({ id }) => sun.get(id)) : null,
     sunny: isCovered ? segmentRuns(path, route.edgeIds, (id) => sun.get(id) >= 0.5) : [],
-    floodMeters: affectedMeters(flood),
+    floodState: flood?.state,
+    floodMeters: affectedMeters(flood?.risk),
     snowMeters: affectedMeters(snow),
     time,
     graph: trace ? describeSearch(graph, route) : null,
@@ -136,12 +161,10 @@ function describeSearch(graph, route) {
 
 function planWithRisks(trip, { levels, shade, flood, reports, time, trace }) {
   const { graph, baseline } = trip;
-  if (flood) trip.floodRisk ??= floodEdgeRisk(graph, flood);
   if (reports && trip.reports !== reports) {
     trip.reports = reports;
     trip.snowRisk = reports.length ? snowEdgeRisk(graph, reports) : () => 0;
   }
-  const floodRisk = flood ? trip.floodRisk : null;
   const snowRisk = reports ? trip.snowRisk : null;
   const weightLevels = {
     ...levels,
@@ -151,10 +174,10 @@ function planWithRisks(trip, { levels, shade, flood, reports, time, trace }) {
   if (trace && !trip.tracedBaseline) trip.tracedBaseline = findRoute(graph);
   const shortest = trace ? trip.tracedBaseline : baseline;
   const selected = planWalk(graph, shortest, {
-    levels: weightLevels, sun: shade.sun, shadeCovers: shade.covers, modeledFlood: floodRisk, snow: snowRisk, trace,
+    levels: weightLevels, sun: shade.sun, shadeCovers: shade.covers, modeledFlood: flood?.risk, snow: snowRisk, trace,
   });
   const route = selected.path.length ? selected : shortest;
-  return resultFor(trip, route, { ...shade, flood: floodRisk, snow: snowRisk, time }, trace);
+  return resultFor(trip, route, { ...shade, flood, snow: snowRisk, time }, trace);
 }
 
 function nearbyLayerEdges(trip) {
@@ -196,8 +219,8 @@ function hazardLines(trip, score, { min, strong, covers }) {
 async function showLayer({ id, coords, demo, at, layer }) {
   latestLayerRequest = id;
   if (layer === "none") return;
-  const send = (state, lines = []) => {
-    if (id === latestLayerRequest) self.postMessage({ kind: "layer", id, layer, state, lines });
+  const send = (state, lines = [], floodState) => {
+    if (id === latestLayerRequest) self.postMessage({ kind: "layer", id, layer, state, lines, floodState });
   };
   try {
     const trip = await getTrip(coords, demo);
@@ -206,6 +229,7 @@ async function showLayer({ id, coords, demo, at, layer }) {
     const { graph } = trip;
     let score;
     let options;
+    let floodState;
     if (layer === "heat") {
       const { sun, covers } = await getShade(trip, modelTime(at));
       if (sun === night) return send("night");
@@ -213,10 +237,10 @@ async function showLayer({ id, coords, demo, at, layer }) {
       score = (edge) => sun.get(edge);
       options = { min: 0.25, strong: 0.75, covers };
     } else if (layer === "flood") {
-      const flood = await getFloodModel();
-      if (!flood) return send("unavailable");
-      trip.floodRisk ??= floodEdgeRisk(graph, flood);
-      score = (edge) => trip.floodRisk(graph.edge(edge));
+      const flood = await liveFloodRisk(trip, at);
+      if (!flood.risk) return send(flood.state);
+      floodState = flood.state;
+      score = (edge) => flood.risk(graph.edge(edge));
       options = { min: 0, strong: 0.55 };
     } else {
       const reports = await recentSnowReports(at);
@@ -231,7 +255,7 @@ async function showLayer({ id, coords, demo, at, layer }) {
     }
     if (id !== latestLayerRequest) return;
     const lines = hazardLines(trip, score, options);
-    send(lines.some((group) => group.length) ? "ready" : "empty", lines);
+    send(lines.some((group) => group.length) ? "ready" : "empty", lines, floodState);
   } catch (error) {
     console.error(error);
     send("unavailable");
@@ -256,7 +280,7 @@ async function calculatePlan({ id, coords, levels, demo, at, trace, preview }) {
     }) : null;
     const [shade, flood] = await Promise.all([
       getShade(trip, time),
-      levels.flood ? getFloodModel() : null,
+      levels.flood ? liveFloodRisk(trip, at) : null,
     ]);
     if (id !== latestRequest) return;
     const options = { levels, shade, flood, time, trace };

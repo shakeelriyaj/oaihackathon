@@ -1,15 +1,16 @@
+import { addBasemap } from "./basemap.js";
 import { cityBounds } from "./city.js";
-import { setupLiveFeeds, sourceItem } from "./live.js";
+import { floodRefreshMs } from "./flood-live.js";
 import { localClock } from "./model.js";
 import { setupTripInputs } from "./trip.js";
 
 const $ = (selector) => document.querySelector(selector);
 const L = window.L;
-const defaultPlaces = {
+const gowanusPlaces = {
   start: { label: "Carroll St & 3rd Ave", coord: [40.677081, -73.986308] },
   goal: { label: "Carroll St & 5th Ave", coord: [40.6751433, -73.9813258] },
 };
-const manhattanPlaces = {
+const defaultPlaces = {
   start: { label: "Washington Square Park, Manhattan", coord: [40.73082, -73.99733] },
   goal: { label: "Union Square, Manhattan", coord: [40.73588, -73.99096] },
 };
@@ -20,24 +21,28 @@ const mobile = matchMedia("(max-width: 720px)");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const hazards = [
   { key: "heat", label: "Heat", basis: "Direct sun", icon: "sun" },
-  { key: "flood", label: "Flood", basis: "Stormwater model", icon: "waves" },
+  { key: "flood", label: "Flood", basis: "Active flood alerts or heavy rain", icon: "waves" },
   { key: "winter", label: "Blizzard", basis: "Recent NYC311 reports", icon: "snow" },
 ];
 const coverage = "Walking only · All five NYC boroughs";
-const colors = { route: "#1b695b", shortest: "#65716f", sunny: "#f6c36d", search: "#6e58b0" };
+const colors = { route: "#252525", shortest: "#676763", sunny: "#ebad45" };
 const mapLayers = {
   heat: {
-    colors: ["#e65a39", "#ad182d"], labels: ["25–74% direct sun", "75%+ direct sun"],
+    colors: ["#d75b47", "#a32e3f"], labels: ["25–74% direct sun", "75%+ direct sun"],
     empty: "No nearby streets meet the sun threshold.",
   },
   flood: {
-    colors: ["#2785cc", "#174ba0"], labels: ["Modeled flood risk", "Higher modeled flood risk"],
+    colors: ["#3d7fb7", "#2d548c"], labels: ["Modeled flood risk", "Higher modeled flood risk"],
     empty: "No modeled flood risk on nearby streets.",
   },
   winter: {
-    colors: ["#9262bd", "#673092"], labels: ["Near a sidewalk report", "Closest to a sidewalk report"],
+    colors: ["#8f61af", "#694083"], labels: ["Near a sidewalk report", "Closest to a sidewalk report"],
     empty: "No recent snow or ice reports near this walk.",
   },
+};
+const floodSignalText = {
+  alert: "Active flood alert nearby.",
+  rain: "Heavy rain estimated in the past hour.",
 };
 
 let places = defaultPlaces;
@@ -48,6 +53,7 @@ let layerRequest = 0;
 let schedule;
 let layerSchedule;
 let layerState = "idle";
+let layerFloodState;
 let currentPlan;
 let hasPath = false;
 let fitted = false;
@@ -55,10 +61,7 @@ let fitted = false;
 const map = L.map("map", { zoomControl: false, preferCanvas: true, minZoom: 10, maxZoom: 20 })
   .setView(defaultPlaces.start.coord, 15);
 L.control.zoom({ position: "bottomright" }).addTo(map);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxNativeZoom: 19, maxZoom: 20, updateWhenIdle: true, updateWhenZooming: false,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-}).addTo(map);
+addBasemap(map);
 
 const layerPane = map.createPane("hazardStreets");
 layerPane.style.zIndex = 390;
@@ -71,7 +74,6 @@ const canvas = L.canvas({ padding: 0.2 });
 const pathLayer = (options) => L.polyline([], {
   renderer: canvas, interactive: false, smoothFactor: 1.25, ...options,
 }).addTo(map);
-const explored = pathLayer({ color: colors.search, weight: 2, opacity: 0.45 });
 const shortest = pathLayer({ color: colors.shortest, weight: 4, opacity: 0.72, dashArray: "7 8" });
 const outline = pathLayer({ color: "#fff", weight: 10, opacity: 0.96 });
 const selected = pathLayer({ color: colors.route, weight: 7 });
@@ -87,9 +89,7 @@ const markers = ["start", "goal"].map((key, i) => L.marker(places[key].coord, {
   }),
 }).addTo(map));
 
-const graphToggle = $("#graph-toggle");
 const layerSelect = $("#map-layer");
-const graphShown = () => graphToggle.getAttribute("aria-pressed") === "true";
 const worker = new Worker(new URL("./planner-worker.js", import.meta.url), { type: "module" });
 const sheet = $("#route-sheet");
 const sheetToggle = $("#sheet-toggle");
@@ -175,7 +175,6 @@ function updatePath(result) {
   const lines = result?.path ?? [];
   const reveal = !hasPath && lines.length && !reducedMotion.matches;
   hasPath = !!lines.length;
-  explored.setLatLngs(graphShown() ? result?.graph?.lines ?? [] : []);
   shortest.setLatLngs(result?.shortest ?? []);
   outline.setLatLngs(lines);
   selected.setLatLngs(lines);
@@ -186,12 +185,6 @@ function updatePath(result) {
     });
   }
   renderLegend(result);
-
-  const graphSummary = $("#graph-summary");
-  graphSummary.hidden = !graphShown() || !result?.graph;
-  if (!graphSummary.hidden) {
-    graphSummary.textContent = `A* visited ${result.graph.nodes.toLocaleString()} nodes and explored ${result.graph.edges.toLocaleString()} edges.`;
-  }
 }
 
 function renderLegend(result) {
@@ -201,12 +194,12 @@ function renderLegend(result) {
   if (hasPath) items.push(["Selected walk", colors.route]);
   if (result?.shortest.length) items.push(["Shortest walk", colors.shortest, true]);
   if (result?.sunny.length && layer !== mapLayers.heat) items.push(["Mostly in sun", colors.sunny]);
-  if (graphShown() && result?.graph?.lines.length) items.push(["A* explored", colors.search]);
   if (layerState === "ready") layer.labels.forEach((label, i) => items.push([label, layer.colors[i]]));
   const layerNote = {
     loading: "Checking streets near your walk…",
     ready: "Hazard layer shows streets near this walk.",
     night: "The sun is below the horizon.",
+    quiet: "No nearby flood alert or heavy rain detected.",
     "no-trip": "Choose a connected walk to see the hazard layer.",
     unavailable: "The selected hazard data is unavailable.",
     empty: layer?.empty,
@@ -222,7 +215,7 @@ function renderLegend(result) {
   if (layerNote) {
     const note = document.createElement("li");
     note.className = "layer-note";
-    note.textContent = layerNote;
+    note.textContent = [floodSignalText[layerFloodState], layerNote].filter(Boolean).join(" ");
     legend.append(note);
   }
   legend.hidden = !items.length && !layerNote;
@@ -234,18 +227,20 @@ function requestLayer() {
   const config = mapLayers[layer];
   cancelAnimationFrame(layerSchedule);
   layerState = config ? "loading" : "idle";
+  layerFloodState = undefined;
   streetLayers.forEach((line) => line.setLatLngs([]));
   sunny.setStyle({ color: layer === "heat" ? config.colors[0] : colors.sunny });
   renderLegend(currentPlan);
   layerSchedule = requestAnimationFrame(() => worker.postMessage({
     type: "layer", id, layer, at: Date.now(),
-    coords: [places.start.coord, places.goal.coord], demo: places === defaultPlaces,
+    coords: [places.start.coord, places.goal.coord], demo: places === gowanusPlaces,
   }));
 }
 
 function receiveLayer(data) {
   if (data.id !== layerRequest) return;
   layerState = data.state;
+  layerFloodState = data.floodState;
   const config = mapLayers[data.layer];
   streetLayers.forEach((line, index) => {
     line.setStyle({ color: config.colors[index] });
@@ -276,8 +271,15 @@ function showResult(result, { preview, snowPending }) {
   $("#route-delta").textContent = extraMeters >= 7.5 ? `+${minutes(extraMeters)} vs. shortest` : "";
   $("#route-delta").hidden = extraMeters < 7.5;
   $("#flood-row").hidden = !levels.flood;
+  $("#flood-credit").hidden = !levels.flood;
   $("#winter-row").hidden = !levels.winter;
-  $("#flood-exposure").textContent = preview ? "Checking…" : exposure(result.floodMeters, "0 mi");
+  const floodSignal = floodSignalText[result.floodState];
+  $("#flood-label").textContent = floodSignal ? "Modeled flood zones" : "Live flood check";
+  $("#flood-exposure").textContent = preview ? "Checking…"
+    : floodSignal ? exposure(result.floodMeters, "0 mi")
+      : result.floodState === "quiet" ? "No alert or heavy rain" : "Unavailable";
+  $("#flood-note").hidden = !floodSignal || !levels.flood;
+  $("#flood-note").textContent = floodSignal ? `${floodSignal} Routing uses modeled stormwater zones.` : "";
   $("#winter-exposure").textContent = preview || snowPending ? "Checking…" : exposure(result.snowMeters, "No reports nearby");
   $("#route-note").textContent = preview ? "" : result.sunMeters == null
     ? "Route exposure depends on available models and reports."
@@ -300,9 +302,8 @@ function requestPlan() {
     worker.postMessage({
       id,
       coords: [places.start.coord, places.goal.coord],
-      demo: places === defaultPlaces,
+      demo: places === gowanusPlaces,
       at: Date.now(),
-      trace: graphShown(),
       preview: !hasPath,
       levels,
     });
@@ -371,12 +372,11 @@ swap.addEventListener("click", () => {
   tripStatus("Start and destination swapped.");
   changeTrip(reversed);
 });
-$("#manhattan-example").addEventListener("click", () => {
+$("#gowanus-example").addEventListener("click", () => {
   setPicking(null);
-  tripInputs.setPlaces(manhattanPlaces);
-  tripStatus("Manhattan example loaded.");
-  layerSelect.value = "heat";
-  changeTrip(manhattanPlaces);
+  tripInputs.setPlaces(gowanusPlaces);
+  tripStatus("Gowanus example loaded.");
+  changeTrip(gowanusPlaces);
 });
 
 map.on("dragstart zoomstart", () => { fitPending = false; });
@@ -389,16 +389,6 @@ map.on("click", ({ latlng }) => {
   tripInputs.setPlaces(places);
   setPicking(pickingStart ? "goal" : null);
   if (!picking) tripStatus(coverage);
-});
-
-$("#map-focus").addEventListener("click", () => {
-  if (mobile.matches) setSheetExpanded(false);
-  fitMap(currentPlan?.path, currentPlan?.shortest);
-});
-graphToggle.addEventListener("click", () => {
-  graphToggle.setAttribute("aria-pressed", String(!graphShown()));
-  if (graphShown()) requestPlan();
-  else updatePath(currentPlan);
 });
 
 $("#hazard-levels").innerHTML = hazards.map(({ key, label, icon, basis }) => `
@@ -427,21 +417,20 @@ applyHazards.addEventListener("click", () => {
   const activeCount = Object.values(levels).filter(Boolean).length;
   $("#active-hazards").textContent = `${activeCount} active`;
   $("#flood-row").hidden = !levels.flood;
+  $("#flood-credit").hidden = !levels.flood;
+  $("#flood-note").hidden = true;
   $("#winter-row").hidden = !levels.winter;
   if (levels.flood) $("#flood-exposure").textContent = "Checking…";
   if (levels.winter) $("#winter-exposure").textContent = "Checking…";
   requestPlan();
 });
 
-const sources = [
-  ["Heat · Building shadows", "NYC building heights and solar geometry estimate the time and fraction of a walk in direct sun. The estimate uses building shadows at departure time and omits clouds and tree shade.", [["NYC Building Footprints", "https://data.cityofnewyork.us/d/5zhs-2jue"], ["NOAA solar equations", "https://gml.noaa.gov/grad/solcalc/solareqns.PDF"]]],
-  ["Flood · NYC stormwater model", "Routes can avoid streets in DEP’s 2.13-inch-per-hour stormwater scenario. These zones describe modeled susceptibility. Current street-water depth varies with rainfall and drainage.", [["NYC DEP moderate flood model", "https://services2.arcgis.com/IsDCghZ73NgoYoz5/ArcGIS/rest/services/Moderate_Current_Sea_Levels/FeatureServer/0"]]],
-  ["Blizzard · Recent sidewalk reports", "Blizzard avoidance uses geolocated NYC311 sidewalk snow or ice requests from the past 72 hours. Segments within 65 m of reports can receive a routing penalty. Report coverage varies by location.", [["NYC311 service requests", "https://data.cityofnewyork.us/d/erm2-nwe9"]]],
-  ["Trip search and A*", "NYC GeoSearch and OpenStreetMap suggest locations in all five boroughs. A* combines walking distance and the penalties for enabled hazards. Walking times assume 75 m/min.", [["NYC GeoSearch", "https://geosearch.planninglabs.nyc/docs/"], ["OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"]]],
-  ["Live feeds", "NWS warnings for Gowanus and the Battery tide gauge provide live context in their own panel.", [["NWS alerts", "https://www.weather.gov/documentation/services-web-alerts"], ["NOAA tide API", "https://api.tidesandcurrents.noaa.gov/api/prod/"]]],
-];
-$("#source-list").replaceChildren(...sources.map((args) => sourceItem(...args)));
-$("#sources-open").addEventListener("click", () => $("#sources-dialog").showModal());
-setupLiveFeeds($("#live-dialog"), $("#live-open"), $("#live-refresh"), $("#live-results"));
 tripStatus(coverage);
 requestPlan();
+requestLayer();
+
+setInterval(() => {
+  if (document.hidden) return;
+  if (levels.flood) requestPlan();
+  if (layerSelect.value === "flood") requestLayer();
+}, floodRefreshMs);
