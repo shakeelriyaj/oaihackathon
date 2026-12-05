@@ -79,6 +79,19 @@
               <p id="flood-credit" class="panel-hint" hidden>Weather data from <a href="https://www.weather.gov/documentation/services-web-alerts">NWS</a> and <a href="https://open-meteo.com/">Open-Meteo</a>.</p>
               <p id="route-note" class="panel-hint"></p>
             </div>
+            <fieldset id="sun-time" class="sun-time">
+              <legend>Sun estimate · NYC time</legend>
+              <div class="sun-time-fields">
+                <label for="sun-date">Date
+                  <input id="sun-date" type="date" aria-describedby="sun-time-error" required>
+                </label>
+                <label for="sun-clock">Time
+                  <input id="sun-clock" type="time" aria-describedby="sun-time-error" required>
+                </label>
+                <button id="sun-now" class="button" type="button" disabled>Now</button>
+              </div>
+              <p id="sun-time-error" class="panel-hint" role="status"></p>
+            </fieldset>
             <div class="flood-proximity">
               <button id="flood-proximity-toggle" class="button" type="button" aria-pressed="false">Flood proximity alerts</button>
               <button id="flood-notifications" class="button" type="button" hidden>Enable browser notifications</button>

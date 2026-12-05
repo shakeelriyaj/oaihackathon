@@ -260,7 +260,7 @@ async function showLayer({ id, coords, demo, at, layer }) {
   }
 }
 
-async function calculatePlan({ id, coords, levels, demo, at, trace, preview, watchFlood }) {
+async function calculatePlan({ id, coords, levels, demo, at, sunAt, trace, preview, watchFlood }) {
   latestRequest = id;
   const send = (kind, data) => {
     if (id === latestRequest) self.postMessage({ id, kind, ...data });
@@ -271,7 +271,7 @@ async function calculatePlan({ id, coords, levels, demo, at, trace, preview, wat
     if (trip.error) return send("error", { message: trip.error });
 
     if (preview) send("preview", { result: resultFor(trip, trip.baseline, {}, false) });
-    const time = modelTime(at);
+    const time = sunAt ?? modelTime(at);
     let reports = levels.winter ? undefined : null;
     const waitingForReports = levels.winter ? recentSnowReports(at).then((result) => {
       reports = result;

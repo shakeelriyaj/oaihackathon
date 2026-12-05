@@ -14,6 +14,38 @@ export const localClock = new Intl.DateTimeFormat("en-US", {
   hour: "numeric",
   minute: "2-digit",
 });
+const nycInputTime = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+export function nycDateTime(timestamp) {
+  const { year, month, day, hour, minute } = Object.fromEntries(
+    nycInputTime.formatToParts(timestamp).map(({ type, value }) => [type, value]),
+  );
+  return { date: `${year.padStart(4, "0")}-${month}-${day}`, time: `${hour}:${minute}` };
+}
+
+export function parseNycDateTime(date, time) {
+  const wallTime = Date.parse(`${date}T${time}Z`);
+  if (!Number.isFinite(wallTime)) return undefined;
+
+  // Sample both sides of a possible DST change. For a repeated hour, use its first occurrence.
+  for (const probe of [wallTime, wallTime + 12 * 3_600_000]) {
+    const local = nycDateTime(probe);
+    const offset = Date.parse(`${local.date}T${local.time}Z`) - probe;
+    const instant = wallTime - offset;
+    if (!Number.isFinite(instant)) continue;
+    const candidate = nycDateTime(instant);
+    if (candidate.date === date && candidate.time === time) return instant;
+  }
+  return undefined;
+}
 
 export function solarPosition(time, [latitude, longitude]) {
   const date = new Date(time);

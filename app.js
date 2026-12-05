@@ -3,7 +3,7 @@ import { cityBounds } from "./city.js";
 import { floodRefreshMs } from "./flood-live.js";
 import { setupFloodProximity } from "./flood-proximity.js";
 import { setupHazardReports } from "./hazard-reports.js";
-import { localClock } from "./model.js";
+import { localTime, nycDateTime, parseNycDateTime } from "./model.js";
 import { setupTripInputs } from "./trip.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -90,6 +90,12 @@ const markers = ["start", "goal"].map((key, i) => L.marker(places[key].coord, {
 const layerSelect = $("#map-layer");
 const worker = new Worker(new URL("./planner-worker.js", import.meta.url), { type: "module" });
 const floodProximity = setupFloodProximity(requestPlan);
+const sunTime = $("#sun-time");
+const sunDate = $("#sun-date");
+const sunClock = $("#sun-clock");
+const sunNow = $("#sun-now");
+const sunTimeError = $("#sun-time-error");
+let selectedSunAt;
 const sheet = $("#route-sheet");
 const sheetToggle = $("#sheet-toggle");
 const sheetScroll = $("#sheet-scroll");
@@ -290,7 +296,7 @@ function showResult(result, { preview, snowPending }) {
   $("#winter-exposure").textContent = preview || snowPending ? "Checking…" : exposure(result.snowMeters, "No reports nearby");
   $("#route-note").textContent = preview ? "" : result.sunMeters == null
     ? "Route exposure depends on available models and reports."
-    : `Sun at about ${localClock.format(result.time)} NYC time, estimated from building shadows.`;
+    : `Sun at ${localTime.format(result.time)}, estimated from building shadows.`;
   routeStatus(preview ? "Shortest walk found · checking exposure…"
     : snowPending ? "Checking recent sidewalk reports…" : "");
   updatePath(result);
@@ -311,6 +317,7 @@ function requestPlan() {
       coords: [places.start.coord, places.goal.coord],
       demo: places === gowanusPlaces,
       at: Date.now(),
+      sunAt: selectedSunAt,
       preview: !hasPath,
       levels,
       watchFlood: floodProximity.enabled,
@@ -441,14 +448,42 @@ applyHazards.addEventListener("click", () => {
   requestPlan();
 });
 
+function showCurrentSunTime() {
+  const { date, time } = nycDateTime(Date.now());
+  sunDate.value = date;
+  sunClock.value = time;
+}
+
+sunTime.addEventListener("change", () => {
+  sunNow.disabled = false;
+  const instant = parseNycDateTime(sunDate.value, sunClock.value);
+  sunTimeError.textContent = instant == null ? "Choose a valid NYC date and time." : "";
+  if (instant == null) return;
+  selectedSunAt = instant;
+  requestPlan();
+});
+
+sunNow.addEventListener("click", () => {
+  selectedSunAt = undefined;
+  sunNow.disabled = true;
+  sunTimeError.textContent = "";
+  showCurrentSunTime();
+  requestPlan();
+});
+
 updateActiveHazardCount();
 tripStatus();
+showCurrentSunTime();
 requestPlan();
 requestLayer();
 setupHazardReports();
 
-setInterval(() => {
+function refreshLiveHazards() {
   if (document.hidden) return;
-  if (levels.flood || floodProximity.enabled) requestPlan();
+  if (sunNow.disabled && !sunTime.contains(document.activeElement)) showCurrentSunTime();
+  if (selectedSunAt == null || levels.flood || floodProximity.enabled) requestPlan();
   if (layerSelect.value === "flood") requestLayer();
-}, floodRefreshMs);
+}
+
+setInterval(refreshLiveHazards, floodRefreshMs);
+document.addEventListener("visibilitychange", refreshLiveHazards);
