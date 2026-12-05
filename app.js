@@ -25,12 +25,9 @@ const hazards = [
   { key: "winter", label: "Blizzard", basis: "Recent NYC311 reports", icon: "snow" },
 ];
 const coverage = "Walking only · All five NYC boroughs";
-const colors = { route: "#252525", shortest: "#676763", sunny: "#ebad45" };
+const colors = { route: "#252525", shortest: "#676763", sunny: "#ebad45", routeHeat: "#bd333d" };
+const walkStrokeWidth = 7;
 const mapLayers = {
-  heat: {
-    colors: ["#d75b47", "#a32e3f"], labels: ["25–74% direct sun", "75%+ direct sun"],
-    empty: "No nearby streets meet the sun threshold.",
-  },
   flood: {
     colors: ["#3d7fb7", "#2d548c"], labels: ["Modeled flood risk", "Higher modeled flood risk"],
     empty: "No modeled flood risk on nearby streets.",
@@ -75,9 +72,9 @@ const pathLayer = (options) => L.polyline([], {
   renderer: canvas, interactive: false, smoothFactor: 1.25, ...options,
 }).addTo(map);
 const shortest = pathLayer({ color: colors.shortest, weight: 4, opacity: 0.72, dashArray: "7 8" });
-const outline = pathLayer({ color: "#fff", weight: 10, opacity: 0.96 });
-const selected = pathLayer({ color: colors.route, weight: 7 });
-const sunny = pathLayer({ color: colors.sunny, weight: 3 });
+const outline = pathLayer({ color: "#fff", weight: walkStrokeWidth + 3, smoothFactor: 0, opacity: 0.96 });
+const selected = pathLayer({ color: colors.route, weight: walkStrokeWidth, smoothFactor: 0 });
+const sunny = pathLayer({ color: colors.sunny, weight: 3, smoothFactor: 0 });
 
 const markers = ["start", "goal"].map((key, i) => L.marker(places[key].coord, {
   interactive: false,
@@ -190,15 +187,20 @@ function updatePath(result) {
 function renderLegend(result) {
   const legend = $("#map-legend");
   const items = [];
-  const layer = mapLayers[layerSelect.value];
+  const layerKey = layerSelect.value;
+  const layer = mapLayers[layerKey];
   if (hasPath) items.push(["Selected walk", colors.route]);
   if (result?.shortest.length) items.push(["Shortest walk", colors.shortest, true]);
-  if (result?.sunny.length && layer !== mapLayers.heat) items.push(["Mostly in sun", colors.sunny]);
+  if (result?.sunny.length) {
+    items.push(["Mostly in direct sun", layerKey === "heat" ? colors.routeHeat : colors.sunny]);
+  }
   if (layerState === "ready") layer.labels.forEach((label, i) => items.push([label, layer.colors[i]]));
-  const layerNote = {
+  const heatNote = layerKey === "heat" && result?.time && !result.sunny.length
+    ? result.sunMeters == null ? "Sun estimate unavailable for this walk." : "No mostly sunny sections on this walk."
+    : "";
+  const layerNote = heatNote || {
     loading: "Checking streets near your walk…",
     ready: "Hazard layer shows streets near this walk.",
-    night: "The sun is below the horizon.",
     quiet: "No nearby flood alert or heavy rain detected.",
     "no-trip": "Choose a connected walk to see the hazard layer.",
     unavailable: "The selected hazard data is unavailable.",
@@ -229,7 +231,10 @@ function requestLayer() {
   layerState = config ? "loading" : "idle";
   layerFloodState = undefined;
   streetLayers.forEach((line) => line.setLatLngs([]));
-  sunny.setStyle({ color: layer === "heat" ? config.colors[0] : colors.sunny });
+  sunny.setStyle({
+    color: layer === "heat" ? colors.routeHeat : colors.sunny,
+    weight: layer === "heat" ? walkStrokeWidth : 3,
+  });
   renderLegend(currentPlan);
   layerSchedule = requestAnimationFrame(() => worker.postMessage({
     type: "layer", id, layer, at: Date.now(),

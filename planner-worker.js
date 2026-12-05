@@ -200,25 +200,22 @@ function nearbyLayerEdges(trip) {
   return trip.layerEdges;
 }
 
-function hazardLines(trip, score, { min, strong, covers }) {
+function hazardLines(trip, score, strong) {
   const { graph } = trip;
   const edges = nearbyLayerEdges(trip);
   const step = Math.max(1, Math.ceil(edges.length / 3800));
   const lines = [[], []];
   for (let i = 0; i < edges.length; i += step) {
     const id = edges[i];
-    const a = graph.point(graph.from[id]);
-    const b = graph.point(graph.to[id]);
-    if (covers && (!covers(a) || !covers(b))) continue;
     const exposure = score(id);
-    if (exposure > 0 && exposure >= min) lines[Number(exposure >= strong)].push([a, b]);
+    if (exposure > 0) lines[Number(exposure >= strong)].push([graph.point(graph.from[id]), graph.point(graph.to[id])]);
   }
   return lines;
 }
 
 async function showLayer({ id, coords, demo, at, layer }) {
   latestLayerRequest = id;
-  if (layer === "none") return;
+  if (layer !== "flood" && layer !== "winter") return;
   const send = (state, lines = [], floodState) => {
     if (id === latestLayerRequest) self.postMessage({ kind: "layer", id, layer, state, lines, floodState });
   };
@@ -228,20 +225,14 @@ async function showLayer({ id, coords, demo, at, layer }) {
     if (trip.error) return send("no-trip");
     const { graph } = trip;
     let score;
-    let options;
+    let strong;
     let floodState;
-    if (layer === "heat") {
-      const { sun, covers } = await getShade(trip, modelTime(at));
-      if (sun === night) return send("night");
-      if (!sun) return send("unavailable");
-      score = (edge) => sun.get(edge);
-      options = { min: 0.25, strong: 0.75, covers };
-    } else if (layer === "flood") {
+    if (layer === "flood") {
       const flood = await liveFloodRisk(trip, at);
       if (!flood.risk) return send(flood.state);
       floodState = flood.state;
       score = (edge) => flood.risk(graph.edge(edge));
-      options = { min: 0, strong: 0.55 };
+      strong = 0.55;
     } else {
       const reports = await recentSnowReports(at);
       if (!reports) return send("unavailable");
@@ -251,10 +242,10 @@ async function showLayer({ id, coords, demo, at, layer }) {
         trip.snowRisk = snowEdgeRisk(graph, reports);
       }
       score = (edge) => trip.snowRisk(graph.edge(edge));
-      options = { min: 0, strong: 0.65 };
+      strong = 0.65;
     }
     if (id !== latestLayerRequest) return;
-    const lines = hazardLines(trip, score, options);
+    const lines = hazardLines(trip, score, strong);
     send(lines.some((group) => group.length) ? "ready" : "empty", lines, floodState);
   } catch (error) {
     console.error(error);
