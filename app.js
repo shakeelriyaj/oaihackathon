@@ -26,7 +26,6 @@ const hazards = [
   { key: "flood", label: "Flood", basis: "Active flood alerts or heavy rain", icon: "waves" },
   { key: "winter", label: "Blizzard", basis: "Recent NYC311 reports", icon: "snow" },
 ];
-const coverage = "Walking only · All five NYC boroughs";
 const colors = { route: "#252525", shortest: "#676763", sunny: "#ebad45", routeHeat: "#bd333d" };
 const walkStrokeWidth = 7;
 const mapLayers = {
@@ -139,7 +138,7 @@ sheet.addEventListener("keydown", (event) => {
   sheetToggle.focus();
 });
 
-function tripStatus(message = coverage, error = false) {
+function tripStatus(message = "", error = false) {
   const status = $("#trip-status");
   status.textContent = message;
   status.dataset.error = error;
@@ -360,17 +359,17 @@ const tripInputs = setupTripInputs({
   bounds: cityBounds,
   onSelect: (key, place) => {
     setPicking(null);
-    tripStatus(coverage);
+    tripStatus();
     changeTrip({ ...places, [key]: place });
   },
   onPick: () => {
     setPicking(picking ? null : "start");
-    if (!picking) tripStatus(coverage);
+    if (!picking) tripStatus();
   },
   onReset: () => {
     setPicking(null);
     tripInputs.setPlaces(defaultPlaces);
-    tripStatus(coverage);
+    tripStatus();
     changeTrip(defaultPlaces);
   },
   status: tripStatus,
@@ -401,7 +400,7 @@ map.on("click", ({ latlng }) => {
   changeTrip({ ...places, [picking]: newPlace }, !pickingStart);
   tripInputs.setPlaces(places);
   setPicking(pickingStart ? "goal" : null);
-  if (!picking) tripStatus(coverage);
+  if (!picking) tripStatus();
 });
 
 $("#hazard-levels").innerHTML = hazards.map(({ key, label, icon, basis }) => `
@@ -443,7 +442,7 @@ applyHazards.addEventListener("click", () => {
 });
 
 updateActiveHazardCount();
-tripStatus(coverage);
+tripStatus();
 requestPlan();
 requestLayer();
 setupHazardReports();
