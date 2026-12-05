@@ -11,10 +11,10 @@ const gowanusPlaces = {
   goal: { label: "Carroll St & 5th Ave", coord: [40.6751433, -73.9813258] },
 };
 const defaultPlaces = {
-  start: { label: "Washington Square Park, Manhattan", coord: [40.73082, -73.99733] },
-  goal: { label: "Union Square, Manhattan", coord: [40.73588, -73.99096] },
+  start: { label: "Madison Square Park, Manhattan", coord: [40.742295, -73.988131] },
+  goal: { label: "Chelsea Market, Manhattan", coord: [40.742051, -74.004897] },
 };
-const levels = { heat: 0, flood: 2, winter: 0 };
+const levels = { heat: 2, flood: 2, winter: 0 };
 const draftLevels = { ...levels };
 const names = ["Off", "Light", "Balanced", "Strong"];
 const mobile = matchMedia("(max-width: 720px)");
@@ -409,6 +409,11 @@ $("#hazard-levels").innerHTML = hazards.map(({ key, label, icon, basis }) => `
     </div>
   </fieldset>`).join("");
 const applyHazards = $("#apply-hazards");
+function updateActiveHazardCount() {
+  const activeCount = Object.values(levels).filter(Boolean).length;
+  $("#active-hazards").textContent = `${activeCount} active`;
+}
+
 $("#hazard-levels").addEventListener("change", ({ target }) => {
   draftLevels[target.name] = Number(target.value);
   const changed = Object.keys(levels).some((key) => levels[key] !== draftLevels[key]);
@@ -419,8 +424,7 @@ applyHazards.addEventListener("click", () => {
   Object.assign(levels, draftLevels);
   $("#hazard-draft").textContent = "Settings applied.";
   applyHazards.disabled = true;
-  const activeCount = Object.values(levels).filter(Boolean).length;
-  $("#active-hazards").textContent = `${activeCount} active`;
+  updateActiveHazardCount();
   $("#flood-row").hidden = !levels.flood;
   $("#flood-credit").hidden = !levels.flood;
   $("#flood-note").hidden = true;
@@ -430,6 +434,7 @@ applyHazards.addEventListener("click", () => {
   requestPlan();
 });
 
+updateActiveHazardCount();
 tripStatus(coverage);
 requestPlan();
 requestLayer();

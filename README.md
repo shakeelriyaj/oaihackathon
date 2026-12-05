@@ -20,7 +20,7 @@ When an OpenAI feature is added, make the OpenAI request in a Worker handler and
 
 ## Demo sequence
 
-1. The map opens on Washington Square Park to Union Square with the Heat layer visible. Choose a start and destination from the suggestions or use **Pick on map**. The walking graph covers all five boroughs.
+1. The map opens on Madison Square Park to Chelsea Market with Heat avoidance set to **Balanced** and the Heat layer visible. Choose a start and destination from the suggestions or use **Pick on map**. The walking graph covers all five boroughs.
 2. Under **Avoid hazards**, set **Heat**, **Flood**, and **Blizzard** independently to **Off**, **Light**, **Balanced**, or **Strong**, then choose **Apply settings**. A* adds the enabled penalties to walking distance.
 3. Compare time and sun exposure. Change **Map layer** to inspect a different hazard. The shortest walk appears as a dashed line when it differs from the selected walk.
 
