@@ -454,15 +454,16 @@ function showCurrentSunTime() {
   sunClock.value = time;
 }
 
-sunTime.addEventListener("change", () => {
+function selectSunTime() {
   sunNow.disabled = false;
   const instant = parseNycDateTime(sunDate.value, sunClock.value);
   sunTimeError.textContent = instant == null ? "Choose a valid NYC date and time." : "";
   if (instant == null) return;
   selectedSunAt = instant;
   requestPlan();
-});
+}
 
+sunTime.addEventListener("change", selectSunTime);
 sunNow.addEventListener("click", () => {
   selectedSunAt = undefined;
   sunNow.disabled = true;
@@ -474,7 +475,8 @@ sunNow.addEventListener("click", () => {
 updateActiveHazardCount();
 tripStatus();
 showCurrentSunTime();
-requestPlan();
+sunClock.value = "12:00";
+selectSunTime();
 requestLayer();
 setupHazardReports();
 
