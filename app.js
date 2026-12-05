@@ -11,13 +11,15 @@ const defaultPlaces = {
 };
 const levels = { heat: 0, flood: 2, winter: 0 };
 const names = ["Off", "Light", "Balanced", "Strong"];
+const mobile = matchMedia("(max-width: 720px)");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const hazards = [
   { key: "heat", label: "Heat", basis: "Direct sun", icon: "sun" },
   { key: "flood", label: "Flood", basis: "Stormwater model", icon: "waves" },
   { key: "winter", label: "Blizzard", basis: "Recent NYC311 reports", icon: "snow" },
 ];
 const coverage = "Walking only · All five NYC boroughs";
-const colors = { route: "#17684d", shortest: "#5c6877", sunny: "#ffc263", search: "#6e58b0" };
+const colors = { route: "#1b695b", shortest: "#65716f", sunny: "#f6c36d", search: "#6e58b0" };
 
 let places = defaultPlaces;
 let picking;
@@ -26,6 +28,7 @@ let request = 0;
 let schedule;
 let currentPlan;
 let hasPath = false;
+let fitted = false;
 
 const map = L.map("map", { zoomControl: false, preferCanvas: true, minZoom: 10, maxZoom: 20 })
   .setView(defaultPlaces.start.coord, 15);
@@ -40,9 +43,9 @@ const pathLayer = (options) => L.polyline([], {
   renderer: canvas, interactive: false, smoothFactor: 1.25, ...options,
 }).addTo(map);
 const explored = pathLayer({ color: colors.search, weight: 2, opacity: 0.45 });
-const shortest = pathLayer({ color: colors.shortest, weight: 4, opacity: 0.8, dashArray: "7 8" });
-const outline = pathLayer({ color: "#fff", weight: 9 });
-const selected = pathLayer({ color: colors.route, weight: 6 });
+const shortest = pathLayer({ color: colors.shortest, weight: 4, opacity: 0.72, dashArray: "7 8" });
+const outline = pathLayer({ color: "#fff", weight: 10, opacity: 0.96 });
+const selected = pathLayer({ color: colors.route, weight: 7 });
 const sunny = pathLayer({ color: colors.sunny, weight: 3 });
 
 const markers = ["start", "goal"].map((key, i) => L.marker(places[key].coord, {
@@ -58,6 +61,53 @@ const markers = ["start", "goal"].map((key, i) => L.marker(places[key].coord, {
 const graphToggle = $("#graph-toggle");
 const graphShown = () => graphToggle.getAttribute("aria-pressed") === "true";
 const worker = new Worker(new URL("./planner-worker.js", import.meta.url), { type: "module" });
+const sheet = $("#route-sheet");
+const sheetToggle = $("#sheet-toggle");
+const sheetScroll = $("#sheet-scroll");
+
+function setSheetExpanded(expanded) {
+  sheet.dataset.expanded = String(expanded);
+  sheetToggle.setAttribute("aria-expanded", String(expanded));
+  sheetScroll.inert = mobile.matches && !expanded;
+}
+
+setSheetExpanded(false);
+mobile.addEventListener("change", () => setSheetExpanded(false));
+let gesture;
+let dragged = false;
+sheetToggle.addEventListener("click", (event) => {
+  if (!dragged || event.detail === 0) setSheetExpanded(sheet.dataset.expanded !== "true");
+  dragged = false;
+});
+sheetToggle.addEventListener("pointerdown", (event) => {
+  if (!mobile.matches || !event.isPrimary || event.button !== 0) return;
+  dragged = false;
+  gesture = { id: event.pointerId, y: event.clientY, expanded: sheet.dataset.expanded === "true" };
+  sheetToggle.setPointerCapture(event.pointerId);
+});
+sheetToggle.addEventListener("pointermove", (event) => {
+  if (event.pointerId !== gesture?.id) return;
+  const dy = event.clientY - gesture.y;
+  if (Math.abs(dy) < 7 && !dragged) return;
+  dragged = true;
+  sheet.dataset.dragging = "true";
+  sheet.style.setProperty("--sheet-drag-px", `${gesture.expanded ? Math.max(0, dy) : Math.min(0, dy)}px`);
+});
+function finishDrag(event) {
+  if (event.pointerId !== gesture?.id) return;
+  const dy = event.clientY - gesture.y;
+  if (event.type === "pointerup" && Math.abs(dy) >= 35) setSheetExpanded(dy < 0);
+  sheet.style.removeProperty("--sheet-drag-px");
+  delete sheet.dataset.dragging;
+  gesture = null;
+}
+sheetToggle.addEventListener("pointerup", finishDrag);
+sheetToggle.addEventListener("pointercancel", finishDrag);
+sheet.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !mobile.matches || sheet.dataset.expanded !== "true") return;
+  setSheetExpanded(false);
+  sheetToggle.focus();
+});
 
 function tripStatus(message = coverage, error = false) {
   const status = $("#trip-status");
@@ -78,17 +128,33 @@ function setPicking(key) {
 
 function fitMap(path = [], comparison = []) {
   const points = [places.start.coord, places.goal.coord, ...path, ...comparison];
-  map.fitBounds(L.latLngBounds(points), { padding: [46, 62], maxZoom: 17, animate: false });
+  const panel = $(".trip-panel").getBoundingClientRect();
+  const size = map.getSize();
+  const topLeft = mobile.matches
+    ? [34, Math.min(panel.bottom + 26, size.y * 0.52)]
+    : [panel.right + 35, 55];
+  const sheetHeight = mobile.matches ? sheetToggle.offsetHeight : 0;
+  map.fitBounds(L.latLngBounds(points), {
+    paddingTopLeft: topLeft, paddingBottomRight: [56, 43 + sheetHeight], maxZoom: 17,
+    animate: fitted && !reducedMotion.matches, duration: 0.22, easeLinearity: 0.32,
+  });
+  fitted = true;
 }
 
 function updatePath(result) {
   const lines = result?.path ?? [];
+  const reveal = !hasPath && lines.length && !reducedMotion.matches;
   hasPath = !!lines.length;
   explored.setLatLngs(graphShown() ? result?.graph?.lines ?? [] : []);
   shortest.setLatLngs(result?.shortest ?? []);
   outline.setLatLngs(lines);
   selected.setLatLngs(lines);
   sunny.setLatLngs(result?.sunny ?? []);
+  if (reveal) {
+    $("#map .leaflet-overlay-pane canvas")?.animate([{ opacity: 0.45 }, { opacity: 1 }], {
+      duration: 180, easing: "ease-out",
+    });
+  }
 
   const legend = $("#map-legend");
   const items = [];
@@ -118,14 +184,21 @@ const miles = (meters) => `${(meters / 1609.344).toFixed(2)} mi`;
 const exposure = (meters, empty) => meters == null ? "Unavailable" : meters === 0 ? empty : miles(meters);
 
 function showResult(result, { preview, snowPending }) {
+  $("#route-skeleton").hidden = true;
   $("#route-results").hidden = false;
   $("#selected-time").textContent = minutes(result.distance);
   $("#selected-distance").textContent = miles(result.distance);
   $("#shortest-time").textContent = minutes(result.shortestDistance);
   $("#shortest-distance").textContent = miles(result.shortestDistance);
+  const sunPercent = result.distance ? Math.round(result.sunMeters / result.distance * 100) : 0;
   $("#sun-exposure").textContent = preview ? "Estimating…" : result.sunMeters == null
     ? "Unavailable"
-    : `${result.distance ? Math.round(result.sunMeters / result.distance * 100) : 0}% · ${minutes(result.sunMeters)}`;
+    : `${sunPercent}% · ${minutes(result.sunMeters)}`;
+  $("#sheet-time").textContent = `${minutes(result.distance)} walk`;
+  $("#sheet-sun").textContent = result.sunMeters == null ? "" : `${sunPercent}% direct sun`;
+  const extraMeters = result.distance - result.shortestDistance;
+  $("#route-delta").textContent = extraMeters >= 7.5 ? `+${minutes(extraMeters)} vs. shortest` : "";
+  $("#route-delta").hidden = extraMeters < 7.5;
   $("#flood-row").hidden = !levels.flood;
   $("#winter-row").hidden = !levels.winter;
   $("#flood-exposure").textContent = preview ? "Checking…" : exposure(result.floodMeters, "0 mi");
@@ -145,6 +218,7 @@ function showResult(result, { preview, snowPending }) {
 function requestPlan() {
   const id = ++request;
   cancelAnimationFrame(schedule);
+  $("#route-skeleton").hidden = hasPath;
   routeStatus(hasPath ? "Updating the walking route…" : "Finding a walk…");
   schedule = requestAnimationFrame(() => {
     worker.postMessage({
@@ -164,19 +238,27 @@ worker.addEventListener("message", ({ data }) => {
   if (data.kind === "error") {
     if (fitPending) fitMap();
     fitPending = false;
+    $("#route-skeleton").hidden = true;
+    if (!hasPath) $("#sheet-time").textContent = "Route unavailable";
     routeStatus(data.message);
     return;
   }
   currentPlan = data.result;
   showResult(currentPlan, { preview: data.kind === "preview", snowPending: data.snowPending });
 });
-worker.addEventListener("error", () => routeStatus("The route planner couldn’t start. Refresh to try again."));
+worker.addEventListener("error", () => {
+  $("#route-skeleton").hidden = true;
+  routeStatus("The route planner couldn’t start. Refresh to try again.");
+});
 
 function changeTrip(nextPlaces, fit = true) {
   places = nextPlaces;
+  if (mobile.matches && fit) setSheetExpanded(false);
   [places.start, places.goal].forEach((place, i) => markers[i].setLatLng(place.coord));
   fitPending = fit;
   currentPlan = null;
+  $("#sheet-time").textContent = "Finding a walk…";
+  $("#sheet-sun").textContent = "";
   $("#route-results").hidden = true;
   updatePath(null);
   requestPlan();
@@ -202,6 +284,15 @@ const tripInputs = setupTripInputs({
   status: tripStatus,
 });
 tripInputs.setPlaces(places);
+const swap = $("#trip-swap");
+swap.disabled = false;
+swap.addEventListener("click", () => {
+  setPicking(null);
+  const reversed = { start: places.goal, goal: places.start };
+  tripInputs.setPlaces(reversed);
+  tripStatus("Start and destination swapped.");
+  changeTrip(reversed);
+});
 
 map.on("dragstart zoomstart", () => { fitPending = false; });
 map.on("click", ({ latlng }) => {
@@ -215,7 +306,10 @@ map.on("click", ({ latlng }) => {
   if (!picking) tripStatus(coverage);
 });
 
-$("#map-focus").addEventListener("click", () => fitMap(currentPlan?.path, currentPlan?.shortest));
+$("#map-focus").addEventListener("click", () => {
+  if (mobile.matches) setSheetExpanded(false);
+  fitMap(currentPlan?.path, currentPlan?.shortest);
+});
 graphToggle.addEventListener("click", () => {
   graphToggle.setAttribute("aria-pressed", String(!graphShown()));
   if (graphShown()) requestPlan();
@@ -236,6 +330,8 @@ $("#hazard-levels").innerHTML = hazards.map(({ key, label, icon, basis }) => `
   </fieldset>`).join("");
 $("#hazard-levels").addEventListener("change", ({ target }) => {
   levels[target.name] = Number(target.value);
+  const activeCount = Object.values(levels).filter(Boolean).length;
+  $("#active-hazards").textContent = `${activeCount} active`;
   $("#flood-row").hidden = !levels.flood;
   $("#winter-row").hidden = !levels.winter;
   if (levels.flood && target.name === "flood") $("#flood-exposure").textContent = "Checking…";

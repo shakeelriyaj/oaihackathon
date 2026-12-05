@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f6f0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f8f7f2">
   <title>ClimateRoute · NYC</title>
   <link rel="stylesheet" href="./vendor/leaflet.css">
   <link rel="stylesheet" href="./styles.css">
@@ -11,80 +11,99 @@
   <script type="module" src="./app.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="./" aria-label="ClimateRoute home">
-      <span class="brand-mark"><i class="icon route" aria-hidden="true"></i></span>
-      <span>Climate<span class="brand-accent">Route</span></span>
-    </a>
-    <span class="topline"><i class="icon pin" aria-hidden="true"></i> New York City</span>
-    <div class="top-actions">
-      <button id="live-open" class="button live-button" type="button"><span class="live-dot"></span> Live feeds</button>
-      <button id="sources-open" class="button source-button" type="button" aria-label="Sources"><i class="icon database" aria-hidden="true"></i><span>Sources</span></button>
-    </div>
-  </header>
-  <main class="workspace">
-    <div class="workspace-head">
-      <h1>Plan an NYC walk</h1>
-    </div>
-    <div class="dashboard">
-      <form id="trip-form" class="trip-form card" aria-label="Walking trip">
-        <div class="trip-search">
-          <label for="trip-start">Start</label>
-          <div class="trip-input-wrap"><span class="trip-letter" aria-hidden="true">A</span><input id="trip-start" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="start-results" autocomplete="off" spellcheck="false" placeholder="Search an NYC address or place" disabled></div>
-          <ul id="start-results" class="trip-results" role="listbox" aria-label="Start suggestions" hidden></ul>
-        </div>
-        <div class="trip-search">
-          <label for="trip-goal">Destination</label>
-          <div class="trip-input-wrap"><span class="trip-letter trip-letter-dest" aria-hidden="true">B</span><input id="trip-goal" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="goal-results" autocomplete="off" spellcheck="false" placeholder="Search an NYC address or place" disabled></div>
-          <ul id="goal-results" class="trip-results" role="listbox" aria-label="Destination suggestions" hidden></ul>
-        </div>
-        <div class="trip-actions">
-          <button id="trip-map-pick" type="button" class="button" aria-pressed="false" disabled><i class="icon pin" aria-hidden="true"></i> Pick on map</button>
-          <button id="trip-reset" type="button" class="button" disabled><i class="icon reset" aria-hidden="true"></i> Reset trip</button>
-        </div>
-        <p id="trip-status" class="trip-status" role="status">Looking up your walk…</p>
-      </form>
+  <main class="app-shell">
+    <header class="app-toolbar">
+      <a class="brand" href="./" aria-label="ClimateRoute home">
+        <span class="brand-mark"><i class="icon route" aria-hidden="true"></i></span>
+        <span>Climate<span class="brand-accent">Route</span></span>
+      </a>
+      <div class="top-actions">
+        <button id="live-open" class="button live-button" type="button"><span class="live-dot"></span><span>Live feeds</span></button>
+        <button id="sources-open" class="button source-button" type="button" aria-label="Sources"><i class="icon database" aria-hidden="true"></i><span>Sources</span></button>
+      </div>
+    </header>
 
-      <aside class="route-sidebar" aria-label="Walking preferences and results">
-        <section class="card preferences" aria-labelledby="preferences-title">
-          <h2 id="preferences-title">Avoid hazards</h2>
-          <p class="panel-hint">Stronger avoidance can add walking time.</p>
-          <div id="hazard-levels" class="hazard-levels"></div>
-        </section>
+    <div class="planner-stack">
+      <section class="trip-panel" aria-labelledby="trip-title">
+        <header class="trip-heading">
+          <h1 id="trip-title">Plan a walk</h1>
+          <p class="trip-kicker"><i class="icon footprints" aria-hidden="true"></i> New York City</p>
+        </header>
+        <form id="trip-form" class="trip-form" aria-label="Walking trip">
+          <div class="trip-fields">
+            <div class="trip-search">
+              <label for="trip-start">Start</label>
+              <div class="trip-input-wrap"><span class="trip-letter" aria-hidden="true">A</span><input id="trip-start" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="start-results" autocomplete="off" spellcheck="false" placeholder="Search NYC addresses or places" disabled></div>
+              <ul id="start-results" class="trip-results" role="listbox" aria-label="Start suggestions" hidden></ul>
+            </div>
+            <div class="trip-search">
+              <label for="trip-goal">Destination</label>
+              <div class="trip-input-wrap"><span class="trip-letter trip-letter-dest" aria-hidden="true">B</span><input id="trip-goal" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="goal-results" autocomplete="off" spellcheck="false" placeholder="Search NYC addresses or places" disabled></div>
+              <ul id="goal-results" class="trip-results" role="listbox" aria-label="Destination suggestions" hidden></ul>
+            </div>
+          </div>
+          <button id="trip-swap" class="button trip-swap" type="button" aria-label="Swap start and destination" title="Swap start and destination" disabled><span aria-hidden="true">⇅</span></button>
+          <div class="trip-actions">
+            <button id="trip-map-pick" type="button" class="button" aria-pressed="false" disabled><i class="icon pin" aria-hidden="true"></i> Pick on map</button>
+            <button id="trip-reset" type="button" class="button" disabled><i class="icon reset" aria-hidden="true"></i> Reset trip</button>
+          </div>
+          <p id="trip-status" class="trip-status" role="status">Looking up your walk…</p>
+        </form>
+      </section>
 
-        <section class="card summary" aria-labelledby="summary-title">
-          <div class="summary-header">
-            <h2 id="summary-title">Walking route</h2>
-            <p id="route-status" class="route-status" role="status">Finding a walk…</p>
-          </div>
-          <div id="route-results" hidden>
-            <dl class="route-metrics">
-              <div><dt>Selected walk</dt><dd id="selected-time"></dd><dd id="selected-distance" class="route-metric-detail"></dd></div>
-              <div><dt>Shortest walk</dt><dd id="shortest-time"></dd><dd id="shortest-distance" class="route-metric-detail"></dd></div>
-            </dl>
-            <dl class="exposures">
-              <div class="exposure"><dt><i class="icon sun" aria-hidden="true"></i> Direct sun</dt><dd id="sun-exposure"></dd></div>
-              <div id="flood-row" class="exposure" hidden><dt><i class="icon waves" aria-hidden="true"></i> Modeled flood zones</dt><dd id="flood-exposure"></dd></div>
-              <div id="winter-row" class="exposure" hidden><dt><i class="icon snow" aria-hidden="true"></i> Near recent snow or ice reports</dt><dd id="winter-exposure"></dd></div>
-            </dl>
-            <p id="route-note" class="panel-hint"></p>
-          </div>
-          <p id="graph-summary" class="graph-summary" hidden></p>
-        </section>
+      <aside id="route-sheet" class="route-sheet" data-expanded="false" aria-label="Walking route and preferences">
+        <button id="sheet-toggle" class="sheet-toggle" type="button" aria-expanded="false" aria-controls="sheet-scroll">
+          <span class="sheet-handle" aria-hidden="true"></span>
+          <span class="sheet-peek"><span id="sheet-time">Walking route</span><span id="sheet-sun"></span></span>
+          <span class="sheet-arrow" aria-hidden="true"></span>
+        </button>
+        <div id="sheet-scroll" class="sheet-scroll">
+          <section class="summary" aria-labelledby="summary-title">
+            <div class="summary-header">
+              <h2 id="summary-title">Walking route</h2>
+              <p id="route-status" class="route-status" role="status">Finding a walk…</p>
+            </div>
+            <div id="route-skeleton" class="route-skeleton" aria-hidden="true"><span></span><span></span></div>
+            <div id="route-results" hidden>
+              <dl class="route-metrics">
+                <div><dt>Selected walk</dt><dd id="selected-time"></dd><dd id="selected-distance" class="route-metric-detail"></dd></div>
+                <div><dt>Shortest walk</dt><dd id="shortest-time"></dd><dd id="shortest-distance" class="route-metric-detail"></dd></div>
+              </dl>
+              <p id="route-delta" class="panel-hint" hidden></p>
+              <dl class="exposures">
+                <div class="exposure"><dt><i class="icon sun" aria-hidden="true"></i> Direct sun</dt><dd id="sun-exposure"></dd></div>
+                <div id="flood-row" class="exposure" hidden><dt><i class="icon waves" aria-hidden="true"></i> Modeled flood zones</dt><dd id="flood-exposure"></dd></div>
+                <div id="winter-row" class="exposure" hidden><dt><i class="icon snow" aria-hidden="true"></i> Near recent snow or ice reports</dt><dd id="winter-exposure"></dd></div>
+              </dl>
+              <p id="route-note" class="panel-hint"></p>
+            </div>
+            <p id="graph-summary" class="graph-summary" hidden></p>
+          </section>
+          <details id="preferences" class="preferences">
+            <summary class="preferences-heading">
+              <span class="preferences-summary-text"><i class="icon layers" aria-hidden="true"></i><span>Avoid hazards</span></span>
+              <span id="active-hazards" class="active-tag">1 active</span>
+              <span class="preferences-arrow" aria-hidden="true"></span>
+            </summary>
+            <div class="preferences-content">
+              <p class="panel-hint">Stronger avoidance can add walking time.</p>
+              <div id="hazard-levels" class="hazard-levels"></div>
+            </div>
+          </details>
+        </div>
       </aside>
+    </div>
 
-      <section class="card map-card" aria-label="NYC walking trip map">
-        <div class="map-frame">
-          <div id="map" role="region" aria-label="Interactive map of the walking trip"></div>
-          <div class="map-overlays">
-            <button id="graph-toggle" class="button map-button" type="button" aria-pressed="false"><i class="icon layers" aria-hidden="true"></i> A* graph</button>
-          </div>
-          <ul id="map-legend" class="map-legend" aria-label="Map legend" hidden></ul>
+    <section class="map-card" aria-label="NYC walking trip map">
+      <div class="map-frame">
+        <div id="map" role="region" aria-label="Interactive map of the walking trip"></div>
+        <div class="map-controls">
+          <button id="graph-toggle" class="button map-button" type="button" aria-pressed="false"><i class="icon layers" aria-hidden="true"></i> <span>A* graph</span></button>
           <button id="map-focus" class="button map-button focus-button" type="button" aria-label="Fit map to trip" title="Fit map to trip"><i class="icon locate" aria-hidden="true"></i></button>
         </div>
-      </section>
-    </div>
-    <footer class="footer"><span>SDG 11 · Sustainable Cities and Communities</span></footer>
+        <ul id="map-legend" class="map-legend" aria-label="Map legend" hidden></ul>
+      </div>
+    </section>
   </main>
 
   <dialog id="sources-dialog" class="dialog" aria-labelledby="sources-title">
