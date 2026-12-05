@@ -10,6 +10,7 @@
 !/trip.js
 !/city.js
 !/hazards.js
+!/hazard-reports.js
 !/data/
 !/data/network.json
 !/data/nyc-network.bin.gz

@@ -370,3 +370,7 @@ h2 { font-size: 16px; line-height: 1.24; letter-spacing: -.018em; font-weight: 6
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+.x-reports-content { display: grid; gap: 7px; padding-bottom: 13px; font-size: 12px; }
+#x-reports-status:empty { display: none; }
+.x-report-links { display: grid; gap: 6px; margin: 0; padding-inline-start: 18px; }

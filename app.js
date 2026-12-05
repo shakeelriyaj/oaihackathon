@@ -1,6 +1,7 @@
 import { addBasemap } from "./basemap.js";
 import { cityBounds } from "./city.js";
 import { floodRefreshMs } from "./flood-live.js";
+import { setupHazardReports } from "./hazard-reports.js";
 import { localClock } from "./model.js";
 import { setupTripInputs } from "./trip.js";
 
@@ -438,6 +439,7 @@ updateActiveHazardCount();
 tripStatus(coverage);
 requestPlan();
 requestLayer();
+setupHazardReports();
 
 setInterval(() => {
   if (document.hidden) return;
